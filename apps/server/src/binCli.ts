@@ -23,7 +23,6 @@ import type { claudeHistoryCommand } from "./cli/claudeHistory.ts";
 import type { mcpCommand } from "./cli/connect.ts";
 import type { doctorCommand } from "./cli/doctor.ts";
 import type { environmentCommand } from "./cli/environment.ts";
-import type { feedbackCommand } from "./cli/feedback.ts";
 import type { installCommand } from "./cli/install.ts";
 import type { pairCommand } from "./cli/pair.ts";
 import type { policyCommand } from "./cli/policy.ts";
@@ -132,7 +131,6 @@ type LoadedCliSubcommand =
   | typeof browserCommand
   | typeof projectCommand
   | typeof threadCommand
-  | typeof feedbackCommand
   | typeof usageCommand
   | typeof workflowCommand
   | typeof upCommand
@@ -239,12 +237,6 @@ function makeSubcommandEntries(
       name: "usage",
       description: "Read usage and subscription limits as JSON from the running local server.",
       load: () => import("./cli/usage.ts").then((m) => m.usageCommand),
-    },
-    {
-      name: "feedback",
-      description:
-        "Send feedback about T3 Code to the T3 team. Set Agent feedback to Automatic in Settings > Maintenance to send from the CLI. To review a report first, ask your agent in a thread.",
-      load: () => import("./cli/feedback.ts").then((m) => m.feedbackCommand),
     },
     {
       name: "workflow",

@@ -340,9 +340,9 @@ export const make = Effect.gen(function* () {
       shellOlderSettled: true,
       wrappedHistory: true,
       htmlPreviewTheme: true,
-      agentFeedback: true,
+      agentFeedback: false,
       cloudMintKeyManifests: true,
-      telemetryTiers: true,
+      telemetryTiers: false,
       wsAckWindow: MAX_SOCKET_ACK_WINDOW,
     },
   };

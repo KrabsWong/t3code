@@ -61,7 +61,6 @@ import * as ServerSettings from "./serverSettings.ts";
 import { forkParked, forkParkedFiber } from "./serverActivation.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as HealthTelemetry from "./telemetry/HealthTelemetry.ts";
-import { getServerOwners } from "./telemetry/Identify.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { headlessServeOutput, resolveLocalOrigin } from "./startupAccess.ts";
@@ -189,7 +188,6 @@ const recordStartupHeartbeat = Effect.gen(function* () {
     projectCount,
     ...(tier === "full" ? yield* fullStartupProperties : {}),
   });
-  yield* analytics.recordOwners(yield* getServerOwners, "server");
 });
 
 const fullStartupProperties = Effect.gen(function* () {
