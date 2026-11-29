@@ -11,9 +11,27 @@
 
 ## 2. 部署自建零知识中继
 
-在任意一台有公网 IP / 域名（建议配 Caddy 或 Nginx 反代提供 HTTPS/WSS）的 VPS 上部署 `apps/e2ee-relay`：
+### 方式 A：Cloudflare Workers 免费版（零服务器成本，推荐）
 
-### 方式 A：Docker Compose（推荐）
+`apps/e2ee-relay/cloudflare/` 使用 Cloudflare Workers + SQLite-backed Durable Objects（WebSocket Hibernation API），**完全支持 Cloudflare 免费版**（每天 100,000 次请求，无需 VPS、无需绑卡）：
+
+```sh
+cd apps/e2ee-relay/cloudflare
+wrangler deploy
+# 强烈建议设置访问密钥，限制仅你自己的 Host 可注册隧道
+wrangler secret put E2EE_RELAY_TOKEN
+```
+
+部署后会获得 `https://<worker-name>.<subdomain>.workers.dev`（也可绑定自定义域名），健康检查：
+
+```sh
+curl https://<worker-name>.<subdomain>.workers.dev/health
+# {"ok":true,"mode":"zero-knowledge-e2ee-relay-cf"}
+```
+
+### 方式 B：自有 VPS + Docker Compose
+
+在任意一台有公网 IP / 域名（建议配 Caddy 或 Nginx 反代提供 HTTPS/WSS）的 VPS 上部署 `apps/e2ee-relay`：
 
 ```sh
 cd apps/e2ee-relay
@@ -21,7 +39,7 @@ cd apps/e2ee-relay
 docker compose up -d --build
 ```
 
-### 方式 B：直接用 Node 24+ 运行
+### 方式 C：直接用 Node 24+ 运行
 
 ```sh
 cd apps/e2ee-relay
