@@ -1,5 +1,5 @@
 {
-  "strict": false,
+  "strict": true,
   "forbiddenSourcePatterns": [
     "ingest\\.t3\\.codes",
     "api\\.axiom\\.co",

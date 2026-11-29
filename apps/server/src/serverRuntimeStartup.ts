@@ -12,6 +12,7 @@ import {
 } from "@t3tools/contracts/settings";
 import { replaceHiddenModel } from "@t3tools/shared/listedModels";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Cause from "effect/Cause";
 import * as Console from "effect/Console";
 import * as Clock from "effect/Clock";
@@ -64,6 +65,7 @@ import * as HealthTelemetry from "./telemetry/HealthTelemetry.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { headlessServeOutput, resolveLocalOrigin } from "./startupAccess.ts";
+import { startE2eeTunnelClient } from "./e2ee/E2eeTunnelClient.ts";
 
 export class ServerRuntimeStartupError extends Schema.TaggedError<ServerRuntimeStartupError>()(
   "ServerRuntimeStartupError",
@@ -770,6 +772,31 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
 
     yield* Effect.logDebug("startup phase: waiting for http listener");
     yield* runStartupPhase("http.wait", Deferred.await(httpListening));
+
+    const hostEnv = yield* HostProcess.Environment;
+    const e2eeRelayUrl = hostEnv.T3CODE_E2EE_RELAY_URL?.trim();
+    if (e2eeRelayUrl) {
+      const e2eeRelayToken = hostEnv.T3CODE_E2EE_RELAY_TOKEN?.trim() || undefined;
+      const localOrigin = resolveLocalOrigin(serverConfig.host, serverConfig.port);
+      const e2eeTunnel = yield* Effect.acquireRelease(
+        Effect.sync(() =>
+          startE2eeTunnelClient({
+            relayUrl: e2eeRelayUrl,
+            localHttpOrigin: localOrigin,
+            stateDir: serverConfig.stateDir,
+            ...(e2eeRelayToken ? { relayAuthToken: e2eeRelayToken } : {}),
+          }),
+        ),
+        (handle) => Effect.promise(() => handle.close()).pipe(Effect.ignore),
+      );
+      const serverAuth = yield* EnvironmentAuth.EnvironmentAuth;
+      const e2eePairingUrl = yield* serverAuth
+        .issueStartupPairingUrl(e2eeTunnel.endpointUrl)
+        .pipe(Effect.orElseSucceed(() => e2eeTunnel.endpointUrl));
+      yield* Console.log(`  e2eeEndpoint: ${e2eeTunnel.endpointUrl}`);
+      yield* Console.log(`  e2eePairingUrl: ${e2eePairingUrl}`);
+    }
+
     yield* runStartupPhase("auxiliary-roots.parked", options?.awaitAuxiliaryParked ?? Effect.void);
 
     const updateOutcome = yield* launcher.prepareTrial({ baseDir: serverConfig.baseDir });

@@ -9,11 +9,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as HttpClient from "effect/http/HttpClient";
 
-import {
-  appendClientAnalyticsParams,
-  currentClientAnalyticsParams,
-  rpcSocketUrl,
-} from "../authorization/remote.ts";
+import { appendClientConnectionParams } from "../authorization/remote.ts";
 import * as RemoteEnvironmentAuthorization from "../authorization/service.ts";
 import * as ClientCapabilities from "../platform/capabilities.ts";
 import {
@@ -81,6 +77,17 @@ const isBearerProfile = Schema.is(BearerConnectionProfile);
 const isSshProfile = Schema.is(SshConnectionProfile);
 const isBearerCredential = Schema.is(BearerConnectionCredential);
 
+function primarySocketUrl(
+  target: PrimaryConnectionTarget,
+  clientMetadata: AuthClientPresentationMetadata | undefined,
+): string {
+  const url = new URL(target.wsBaseUrl);
+  if (url.pathname === "" || url.pathname === "/") {
+    url.pathname = "/ws";
+  }
+  appendClientConnectionParams(url, clientMetadata, "direct");
+  return url.toString();
+}
 const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary")(function* () {
   const auth = yield* ClientCapabilities.PrimaryEnvironmentAuth;
   const presentation = yield* ClientCapabilities.ClientPresentation;
@@ -91,13 +98,11 @@ const makePrimaryBroker = Effect.fn("clientRuntime.connection.broker.makePrimary
   ) {
     const bearerToken = yield* auth.bearerToken;
     if (Option.isNone(bearerToken)) {
-      const url = rpcSocketUrl(target.wsBaseUrl);
-      yield* appendClientAnalyticsParams(url, presentation.metadata, "direct");
       return {
         environmentId: target.environmentId,
         label: target.label,
         httpBaseUrl: target.httpBaseUrl,
-        socketUrl: url.toString(),
+        socketUrl: primarySocketUrl(target, presentation.metadata),
         httpAuthorization: null,
         target,
       } satisfies PreparedConnection;
@@ -308,9 +313,7 @@ export const make = Effect.gen(function* () {
         actual: descriptor.environmentId,
       });
     }
-    // The descriptor fetch takes time, and the user can turn telemetry off during it.
-    const socketUrl = yield* currentClientAnalyticsParams(prepared.socketUrl);
-    return { prepared: { ...prepared, target, socketUrl }, descriptor };
+    return { prepared: { ...prepared, target }, descriptor };
   });
 
   const completeForOrchestration = Effect.fnUntraced(function* (

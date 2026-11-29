@@ -20,6 +20,10 @@
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./browser-address-edit": "./src/browserAddressEdit.ts",
     "./list-format": "./src/listFormat.ts",
+    "./e2ee": {
+      "types": "./src/e2ee/transport.ts",
+      "default": "./src/e2ee/transport.ts"
+    },
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": "./src/navigationEntries.ts",

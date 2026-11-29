@@ -2,18 +2,18 @@
 
 ## 0. 文档状态
 
-本文件基于 `main` 基线 `4c8a324e8fec28fe5f2c34a8a3551078d5aa5dc6`，由 4 个并行 subagent 与主代理交叉复核后重写，随后 fork 已 rebase 到 upstream `b8ef0600d5`。
+本文件已随 fork 分支 rebase 到最新 `main`（`8ce22420f9`），并完成了以下全部落地工作：
 
-该 fork 基线以 `4c8a324e8fec28fe5f2c34a8a3551078d5aa5dc6` 为基础，现已 rebase 到 upstream `b8ef0600d5`，并纳入以下内容：
+- **Phase 1–6 零遥测改造全部完成**：
+  - Phase 1：服务端 `AnalyticsService` no-op、`Identify.ts` 去除 `anonymous-id` 与 owner 哈希读取。
+  - Phase 2：客户端 `client-runtime` / Web / Mobile 停止生成与发送 `clientOwner`、`clientDevice`、`t3code:analytics-device-id`、`t3code.analytics.device-id`。
+  - Phase 3：关闭 `relayTracing`、Web `clientTracing`、Server OTLP traces/metrics/logs、`/api/observability/v1/traces` 外发代理、`OtlpEndpointCheck`、Desktop `DesktopObservability` OTLP 出口与构建期 OTLP 注入。
+  - Phase 4：移除移动端 `expo-observe` SDK、默认 Axiom/OTLP 配置、`ConnectionTracesSwitch` / `CrashReportsSetting` 展示以及 `packages/contracts/src/relay.ts` 中的 `/v1/mobile/observe` 契约路径。
+  - Phase 5：关闭 `agentFeedback` capability、MCP `t3_feedback` 工具、`t3 feedback` CLI，并在 `ProviderSessionManager.ts` 与 `McpHttpServer.ts` 强制 `agentFeedback = "off"`，历史配置不再向模型注入 `t3_feedback` 指令。
+  - Phase 6：修正 `scripts/no-telemetry-guard.mjs`（全部检查提升为 `current`、启用 `fork/no-telemetry-guard.json` `strict: true`、修复二进制产物扫描与 `.d.ts`/原生移动端配置覆盖）。
+- **自建零知识端到端加密通道（E2EE Relay）**：新增 `packages/shared/src/e2ee.ts`（X25519 + HKDF-SHA256 + RFC 8439 ChaCha20-Poly1305）、`apps/e2ee-relay`（独立可部署零知识中继）、`apps/server/src/e2ee/E2eeTunnelClient.ts` 与 `packages/client-runtime/src/e2ee/transport.ts`（Desktop/Web/Mobile 全端透明支持）。部署与使用方式见 [e2ee-relay.md](./e2ee-relay.md)。
 
-- feedback 入口禁用涉及 5 个源码/测试文件。
-- rebase 守卫资产：`.githooks/post-rewrite`、`fork/no-telemetry-guard.json`、`scripts/no-telemetry-guard.mjs`、`scripts/rebase-upstream.sh` 和 `package.json` script。
-- 本文件作为 fork 活文档随代码维护。
-- 已落地内容：feedback 的最低成本禁用、rebase 守卫、守卫假阳性/假阴性修复、Phase 1 产品分析 no-op。
-- Phase 2–4、Phase 5 收口项、Phase 6 尚未实施。
-- 本机缺少 `vp` 和 `node_modules`，未运行测试、typecheck 或构建；Node 版本也与 `package.json` 要求不一致。
-
-本轮结论：**技术路线可行；Phase 1 已完成静态验收。后续每完成一个 Phase，都应更新本文件并运行 guard。**
+本轮结论：**Phase 1–6 零遥测 strict 守卫全绿，且具备自建零知识端到端加密通道。**
 
 ## 1. 目标与边界
 

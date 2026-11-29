@@ -62,11 +62,13 @@ export const layer = Layer.succeed(
   AnalyticsService.of({
     status: Effect.succeed(NO_TELEMETRY_STATUS),
     statusChanges: Stream.concat(Stream.succeed(NO_TELEMETRY_STATUS), Stream.never),
-    record: () => Effect.succeed(false),
+    record: Effect.fn("AnalyticsService.record")(function* () {
+      return false;
+    }),
     recordError: () => Effect.succeed(false),
     setTier: () => Effect.succeed(NO_TELEMETRY_STATUS),
     flush: Effect.void,
-    recordOwners: () => Effect.void,
+    recordOwners: Effect.fn("AnalyticsService.recordOwners")(function* () {}),
     watchOwners: () => Effect.void,
   }),
 );
