@@ -58,7 +58,6 @@ import {
 import { SettingsPageContainer, SettingsSection } from "./settingsLayout";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { useSettingsScope } from "./SettingsScopeContext";
-import { TelemetryExportSettings } from "./TelemetryExportSettings";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
 function RelativeTimeNoWrap(props: { value: DateTime.Utc }) {
@@ -1385,7 +1384,6 @@ function DiagnosticsSettingsBody() {
           <EmptyRows label={isInitialLoading ? gt`Loading span names...` : gt`No spans found.`} />
         )}
       </SettingsSection>
-      {exportFormEnvironmentId === environmentId && <TelemetryExportSettings />}
     </SettingsPageContainer>
   );
 }

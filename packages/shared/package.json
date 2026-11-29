@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./e2ee": {
+      "types": "./src/e2ee.ts",
+      "import": "./src/e2ee.ts"
+    },
     "./read-aloud": "./src/readAloud.ts",
     "./formatBytes": {
       "types": "./src/formatBytes.ts",

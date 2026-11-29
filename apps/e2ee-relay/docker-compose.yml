@@ -1,0 +1,11 @@
+services:
+  e2ee-relay:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "8787"
+      # Optional: restrict which hosts can register tunnels on your relay
+      # E2EE_RELAY_TOKEN: "change-me-to-a-strong-random-secret"
