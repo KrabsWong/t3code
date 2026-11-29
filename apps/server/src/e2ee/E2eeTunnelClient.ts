@@ -42,6 +42,12 @@ const IDENTITY_FILENAME = "e2ee-identity.json";
 const RELAY_CONFIG_FILENAME = "e2ee-relay.json";
 const PAIRING_OUTPUT_FILENAME = "e2ee-pairing.txt";
 
+let activeE2eeEndpointUrl: string | null = null;
+
+export function getActiveE2eeEndpointUrl(): string | null {
+  return activeE2eeEndpointUrl;
+}
+
 export interface E2eeRelayFileConfig {
   readonly relayUrl: string;
   readonly relayAuthToken?: string;
@@ -138,6 +144,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     relayUrl: options.relayUrl,
     hostPublicKey: identity.publicKey,
   });
+  activeE2eeEndpointUrl = endpointUrl;
   const relayHostWsUrl = toRelayHostWsUrl(
     options.relayUrl,
     identity.tunnelId,
@@ -421,6 +428,9 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     endpointUrl,
     close: async () => {
       closed = true;
+      if (activeE2eeEndpointUrl === endpointUrl) {
+        activeE2eeEndpointUrl = null;
+      }
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
