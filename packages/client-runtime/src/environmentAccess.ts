@@ -24,6 +24,7 @@ import type { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchema
 import type { AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import type { ServerDirectEndpoint } from "@t3tools/contracts/server";
 import { createAdvertisedEndpoint } from "@t3tools/shared/advertisedEndpoint";
+import { parseE2eeEndpointUrl } from "@t3tools/shared/e2ee";
 import { isLocalLoopbackHost, isWildcardHost } from "@t3tools/shared/hostClassification";
 import { setPairingTokenOnUrl } from "@t3tools/shared/remote";
 import { parseUrl } from "@t3tools/shared/url";
@@ -458,7 +459,8 @@ export function selectPairingEndpoint(
 
 export function resolveDirectPairingUrl(endpointUrl: string, credential: string): string {
   const url = new URL(endpointUrl);
-  url.pathname = "/pair";
+  const e2ee = parseE2eeEndpointUrl(endpointUrl);
+  url.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/pair";
   return setPairingTokenOnUrl(url, credential).toString();
 }
 
@@ -468,6 +470,9 @@ export function resolveHostedPairingUrl(
   credential: string,
   hostedAppUrl: string,
 ): string | null {
+  if (parseE2eeEndpointUrl(endpointUrl) !== null) {
+    return null;
+  }
   if (new URL(endpointUrl).protocol !== "https:") {
     return null;
   }

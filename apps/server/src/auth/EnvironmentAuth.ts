@@ -31,6 +31,7 @@ import {
   EnvironmentAuthCredentialFailureReason,
   type EnvironmentAuthCredentialFailureReason as EnvironmentAuthCredentialFailureReasonType,
 } from "@t3tools/contracts/environmentHttp";
+import { parseE2eeEndpointUrl } from "@t3tools/shared/e2ee";
 import { isLocalLoopbackHost } from "@t3tools/shared/hostClassification";
 import { encodeOAuthScope } from "@t3tools/shared/oauthScope";
 import * as Context from "effect/Context";
@@ -1643,7 +1644,8 @@ export const make = Effect.gen(function* () {
     issueStartupPairingCredential().pipe(
       Effect.map((issued) => {
         const url = new URL(baseUrl);
-        url.pathname = "/pair";
+        const e2ee = parseE2eeEndpointUrl(baseUrl);
+        url.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/pair";
         url.searchParams.delete("token");
         url.hash = new URLSearchParams([["token", issued.credential]]).toString();
         return url.toString();

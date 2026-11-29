@@ -1,4 +1,8 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  formatE2eeEndpointUrl,
+  generateE2eeIdentity,
+} from "@t3tools/shared/e2ee";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 
@@ -9,6 +13,8 @@ import {
   connectedPairingEndpoints,
   pairingShareOptions,
   resolveCurrentOriginPairingUrl,
+  resolveDirectPairingUrl,
+  resolveHostedPairingUrl,
   selectPairingShareOption,
   togglePairingScopeSelection,
 } from "./environmentAccess.ts";
@@ -78,6 +84,17 @@ describe("resolveCurrentOriginPairingUrl", () => {
     ["https://host.example.ts.net/settings", "https://host.example.ts.net/pair#token=abc"],
   ])("from %s", (href, expected) => {
     expect(resolveCurrentOriginPairingUrl("abc", href)).toBe(expected);
+  });
+});
+
+describe("E2EE pairing URLs", () => {
+  it("preserves E2EE relay path and never wraps E2EE URLs in hosted app URLs", () => {
+    const e2eeUrl = formatE2eeEndpointUrl({
+      relayUrl: "https://t3-relay.example.com",
+      hostPublicKey: generateE2eeIdentity().publicKey,
+    });
+    expect(resolveHostedPairingUrl(e2eeUrl, "PAIRCODE", "https://app.t3.codes")).toBeNull();
+    expect(resolveDirectPairingUrl(e2eeUrl, "PAIRCODE")).toBe(`${e2eeUrl}#token=PAIRCODE`);
   });
 });
 

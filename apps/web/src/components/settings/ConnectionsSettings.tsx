@@ -41,6 +41,7 @@ import { isPinnedSectionBoundary } from "../../hooks/useEnvironmentPin";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import {
   applyWslEnableSelection,
+  directE2eeAdvertisedEndpoints,
   isServerNetworkAccessible,
   isWslSettingsRowVisible,
   isTailscaleDetectionSkipped,
@@ -706,23 +707,26 @@ This forgets its pairing, credentials, and cached threads here. Switch it off in
   };
 
   const updateAccessSettings = useUpdateEnvironmentSettings(accessEnvironmentId);
+  const e2eeAdvertisedEndpoints = directE2eeAdvertisedEndpoints(
+    accessEnvironment?.serverConfig?.directEndpoints,
+  );
   const tailscaleHttpsEndpoint = desktopAdvertisedEndpoints.find(isTailscaleHttpsEndpoint) ?? null;
   const visibleDesktopNetworkAdvertisedEndpoints = isLocalBackendNetworkAccessible
     ? desktopAdvertisedEndpoints.filter((endpoint) => !isTailscaleHttpsEndpoint(endpoint))
     : [];
-  const visibleDesktopAdvertisedEndpoints = tailscaleHttpsEndpoint
-    ? [...visibleDesktopNetworkAdvertisedEndpoints, tailscaleHttpsEndpoint]
-    : visibleDesktopNetworkAdvertisedEndpoints;
+  const visibleDesktopAdvertisedEndpoints = [
+    ...e2eeAdvertisedEndpoints,
+    ...visibleDesktopNetworkAdvertisedEndpoints,
+    ...(tailscaleHttpsEndpoint ? [tailscaleHttpsEndpoint] : []),
+  ];
   const defaultDesktopNetworkAdvertisedEndpoint = selectPairingEndpoint(
     visibleDesktopNetworkAdvertisedEndpoints,
     defaultAdvertisedEndpointKey,
   );
-  const defaultDesktopAdvertisedEndpoint =
-    defaultDesktopNetworkAdvertisedEndpoint ??
-    selectPairingEndpoint(
-      tailscaleHttpsEndpoint ? [tailscaleHttpsEndpoint] : [],
-      defaultAdvertisedEndpointKey,
-    );
+  const defaultDesktopAdvertisedEndpoint = selectPairingEndpoint(
+    visibleDesktopAdvertisedEndpoints,
+    defaultAdvertisedEndpointKey,
+  );
   const defaultDesktopAdvertisedEndpointKey = defaultDesktopAdvertisedEndpoint
     ? endpointDefaultPreferenceKey(defaultDesktopAdvertisedEndpoint)
     : null;

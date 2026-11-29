@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { createAdvertisedEndpoint } from "@t3tools/shared/advertisedEndpoint";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { mSource, msg } from "gt-react";
 
@@ -252,6 +253,43 @@ export function formatDesktopSshConnectionError(
   );
   const withoutTaggedErrorPrefix = withoutIpcPrefix.replace(/^Ssh[A-Za-z]+Error:\s*/u, "");
   return withoutTaggedErrorPrefix.trim() || fallback;
+}
+
+const E2EE_RELAY_ENDPOINT_PROVIDER = {
+  id: "e2ee-relay",
+  label: "E2EE Relay",
+  kind: "tunnel",
+  isAddon: false,
+} as const;
+
+export function directE2eeAdvertisedEndpoints(
+  directEndpoints: ReadonlyArray<ServerDirectEndpoint> | undefined,
+): ReadonlyArray<AdvertisedEndpoint> {
+  if (!directEndpoints || directEndpoints.length === 0) {
+    return [];
+  }
+  const endpoints: AdvertisedEndpoint[] = [];
+  for (const endpoint of directEndpoints) {
+    if (endpoint.kind !== "e2ee") {
+      continue;
+    }
+    try {
+      endpoints.push(
+        createAdvertisedEndpoint({
+          id: `e2ee-relay:${endpoint.httpBaseUrl}`,
+          label: "E2EE Relay",
+          provider: E2EE_RELAY_ENDPOINT_PROVIDER,
+          httpBaseUrl: endpoint.httpBaseUrl,
+          reachability: "public",
+          hostedHttpsCompatibility: "unknown",
+          source: "server",
+          status: "available",
+          isDefault: true,
+        }),
+      );
+    } catch {}
+  }
+  return endpoints;
 }
 
 /** A loopback server advertises a direct endpoint only once its Tailscale Serve URL answers. */

@@ -39,6 +39,54 @@ interface ActiveSession {
 }
 
 const IDENTITY_FILENAME = "e2ee-identity.json";
+const RELAY_CONFIG_FILENAME = "e2ee-relay.json";
+const PAIRING_OUTPUT_FILENAME = "e2ee-pairing.txt";
+
+let activeE2eeEndpointUrl: string | null = null;
+
+export function getActiveE2eeEndpointUrl(): string | null {
+  return activeE2eeEndpointUrl;
+}
+
+export interface E2eeRelayFileConfig {
+  readonly relayUrl: string;
+  readonly relayAuthToken?: string;
+}
+
+export function loadE2eeRelayFileConfig(stateDir: string): E2eeRelayFileConfig | null {
+  const filePath = NodePath.join(stateDir, RELAY_CONFIG_FILENAME);
+  if (!NodeFS.existsSync(filePath)) return null;
+  try {
+    const parsed = JSON.parse(NodeFS.readFileSync(filePath, "utf8")) as {
+      readonly relayUrl?: unknown;
+      readonly relayAuthToken?: unknown;
+    };
+    const relayUrl = typeof parsed.relayUrl === "string" ? parsed.relayUrl.trim() : "";
+    if (!relayUrl) return null;
+    const relayAuthToken =
+      typeof parsed.relayAuthToken === "string" && parsed.relayAuthToken.trim()
+        ? parsed.relayAuthToken.trim()
+        : undefined;
+    return { relayUrl, ...(relayAuthToken ? { relayAuthToken } : {}) };
+  } catch {
+    return null;
+  }
+}
+
+export function writeE2eePairingFile(
+  stateDir: string,
+  input: { readonly endpointUrl: string; readonly pairingUrl: string },
+): void {
+  try {
+    NodeFS.mkdirSync(stateDir, { recursive: true, mode: 0o700 });
+    const filePath = NodePath.join(stateDir, PAIRING_OUTPUT_FILENAME);
+    NodeFS.writeFileSync(
+      filePath,
+      `e2eeEndpoint=${input.endpointUrl}\ne2eePairingUrl=${input.pairingUrl}\n`,
+      { mode: 0o600 },
+    );
+  } catch {}
+}
 
 export function loadOrCreateE2eeIdentity(stateDir: string): E2eeIdentity {
   const filePath = NodePath.join(stateDir, IDENTITY_FILENAME);
@@ -96,6 +144,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     relayUrl: options.relayUrl,
     hostPublicKey: identity.publicKey,
   });
+  activeE2eeEndpointUrl = endpointUrl;
   const relayHostWsUrl = toRelayHostWsUrl(
     options.relayUrl,
     identity.tunnelId,
@@ -379,6 +428,9 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     endpointUrl,
     close: async () => {
       closed = true;
+      if (activeE2eeEndpointUrl === endpointUrl) {
+        activeE2eeEndpointUrl = null;
+      }
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;

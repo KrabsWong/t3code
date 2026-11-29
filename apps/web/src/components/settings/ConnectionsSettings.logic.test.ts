@@ -1,9 +1,40 @@
 import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import {
+  pairingShareOptions,
+  resolveAdvertisedEndpointPairingUrl,
+} from "@t3tools/client-runtime/environment-access";
+import { formatE2eeEndpointUrl, generateE2eeIdentity } from "@t3tools/shared/e2ee";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  directE2eeAdvertisedEndpoints,
   isServerNetworkAccessible,
   resolveLocalVersionStatusLabel,
 } from "./ConnectionsSettings.logic";
+
+describe("directE2eeAdvertisedEndpoints", () => {
+  it("converts e2ee direct endpoints into QR-shareable advertised endpoints", () => {
+    const e2eeUrl = formatE2eeEndpointUrl({
+      relayUrl: "https://t3-relay.example.com",
+      hostPublicKey: generateE2eeIdentity().publicKey,
+    });
+    const endpoints = directE2eeAdvertisedEndpoints([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "e2ee", httpBaseUrl: e2eeUrl },
+    ]);
+    expect(endpoints).toHaveLength(1);
+    const endpoint = endpoints[0]!;
+    expect(endpoint.httpBaseUrl).toBe(e2eeUrl);
+    const [option] = pairingShareOptions({
+      endpoints,
+      credential: "PAIRCODE",
+      hostedAppUrl: "https://app.t3.codes",
+    });
+    expect(option?.qrShareable).toBe(true);
+    expect(resolveAdvertisedEndpointPairingUrl(endpoint, "PAIRCODE", "https://app.t3.codes")).toBe(
+      `${e2eeUrl}#token=PAIRCODE`,
+    );
+  });
+});
 
 describe("isServerNetworkAccessible", () => {
   const served = [{ kind: "tailnet", httpBaseUrl: "https://host.example.ts.net:8443/" }] as const;

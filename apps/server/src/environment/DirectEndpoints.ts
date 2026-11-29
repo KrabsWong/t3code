@@ -31,6 +31,7 @@ import {
 
 import * as ManagedEndpointRuntime from "../cloud/ManagedEndpointRuntime.ts";
 import * as ServerConfig from "../config.ts";
+import { getActiveE2eeEndpointUrl } from "../e2ee/E2eeTunnelClient.ts";
 import * as PrivateNetworkListener from "./PrivateNetworkListener.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 import { isLinuxVirtualMachine } from "./ServerEnvironmentMachine.ts";
@@ -291,9 +292,14 @@ export const make = Effect.gen(function* () {
             !tailnetIpv4Addresses.includes(new URL(endpoint.httpBaseUrl).hostname),
         )
       : endpoints;
-    return Option.isSome(servedUrl)
-      ? [...usable, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
-      : usable;
+    const e2eeUrl = getActiveE2eeEndpointUrl();
+    return [
+      ...usable,
+      ...(Option.isSome(servedUrl)
+        ? [{ kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
+        : []),
+      ...(e2eeUrl !== null ? [{ kind: "e2ee" as const, httpBaseUrl: e2eeUrl }] : []),
+    ];
   });
 
   const resolve = Effect.gen(function* () {
