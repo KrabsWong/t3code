@@ -17,6 +17,7 @@ import {
   type ServerAuthInternalError,
 } from "./EnvironmentAuth.ts";
 import * as ServerSecretStore from "./ServerSecretStore.ts";
+import { getActiveE2eeEndpointUrl } from "../e2ee/E2eeTunnelClient.ts";
 import { requestUrl } from "../requestUrl.ts";
 
 export const DPOP_REPLAY_MARKER_PREFIX = "dpop-proof-";
@@ -69,14 +70,33 @@ export const checkRequestDpopProof = Effect.fn("dpop.checkRequestDpopProof")(fun
     });
   }
   const now = yield* DateTime.now;
-  const result = verifyDpopProof({
+  const nowEpochSeconds = Math.floor(now.epochMilliseconds / 1_000);
+  let result = verifyDpopProof({
     proof,
     method: input.request.method,
     url: url.value.href,
-    nowEpochSeconds: Math.floor(now.epochMilliseconds / 1_000),
+    nowEpochSeconds,
     ...(input.expectedThumbprint ? { expectedThumbprint: input.expectedThumbprint } : {}),
     ...(input.expectedAccessToken ? { expectedAccessToken: input.expectedAccessToken } : {}),
   });
+  if (!result.ok && result.code === "url_mismatch") {
+    const e2eeEndpoint = getActiveE2eeEndpointUrl();
+    const isLoopback =
+      url.value.hostname === "127.0.0.1" ||
+      url.value.hostname === "localhost" ||
+      url.value.hostname === "::1" ||
+      url.value.hostname === "[::1]";
+    if (e2eeEndpoint && isLoopback) {
+      result = verifyDpopProof({
+        proof,
+        method: input.request.method,
+        url: `${e2eeEndpoint}${url.value.pathname}`,
+        nowEpochSeconds,
+        ...(input.expectedThumbprint ? { expectedThumbprint: input.expectedThumbprint } : {}),
+        ...(input.expectedAccessToken ? { expectedAccessToken: input.expectedAccessToken } : {}),
+      });
+    }
+  }
   if (!result.ok) {
     yield* Effect.annotateCurrentSpan({
       "environment.dpop.failure_code": result.code,

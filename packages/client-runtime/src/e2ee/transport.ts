@@ -34,7 +34,7 @@ class E2eeVirtualWebSocket {
   readonly CLOSED = 3;
 
   readyState = 0;
-  binaryType: BinaryType = "arraybuffer";
+  binaryType: "blob" | "arraybuffer" = "arraybuffer";
   bufferedAmount = 0;
   extensions = "";
   protocol = "";
@@ -62,7 +62,10 @@ class E2eeVirtualWebSocket {
     this.onDispose = onDispose;
   }
 
-  addEventListener(type: string, listener: EventListenerOrEventListenerObject): void {
+  addEventListener(
+    type: string,
+    listener: ((ev: Event) => void) | { handleEvent(ev: Event): void },
+  ): void {
     const fn: (ev: unknown) => void =
       typeof listener === "function"
         ? (ev: unknown) => listener(ev as Event)
@@ -75,7 +78,10 @@ class E2eeVirtualWebSocket {
     set.add(fn);
   }
 
-  removeEventListener(type: string, _listener: EventListenerOrEventListenerObject): void {
+  removeEventListener(
+    type: string,
+    _listener: ((ev: Event) => void) | { handleEvent(ev: Event): void },
+  ): void {
     const set = this.listeners.get(type);
     if (!set) return;
   }
@@ -454,7 +460,7 @@ export function wrapE2eeFetch(
   fallbackFetch: typeof globalThis.fetch,
   createSocket?: SocketFactory,
 ): typeof globalThis.fetch {
-  return (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const rawUrl =
       typeof input === "string"
         ? input
