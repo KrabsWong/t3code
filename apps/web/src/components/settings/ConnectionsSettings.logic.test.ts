@@ -276,6 +276,33 @@ describe("resolveAccessEnvironmentId", () => {
   });
 });
 
+import { formatE2eeEndpointUrl, generateE2eeIdentity } from "@t3tools/shared/e2ee";
+import {
+  directE2eeAdvertisedEndpoints,
+  isQrShareableEndpoint,
+  resolveAdvertisedEndpointPairingUrl,
+} from "./ConnectionsSettings.logic";
+
+describe("directE2eeAdvertisedEndpoints", () => {
+  it("converts e2ee direct endpoints into QR-shareable advertised endpoints", () => {
+    const e2eeUrl = formatE2eeEndpointUrl({
+      relayUrl: "https://t3-relay.example.com",
+      hostPublicKey: generateE2eeIdentity().publicKey,
+    });
+    const endpoints = directE2eeAdvertisedEndpoints([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "e2ee", httpBaseUrl: e2eeUrl },
+    ]);
+    expect(endpoints).toHaveLength(1);
+    const endpoint = endpoints[0]!;
+    expect(endpoint.httpBaseUrl).toBe(e2eeUrl);
+    expect(isQrShareableEndpoint(endpoint)).toBe(true);
+    expect(resolveAdvertisedEndpointPairingUrl(endpoint, "PAIRCODE")).toBe(
+      `${e2eeUrl}#token=PAIRCODE`,
+    );
+  });
+});
+
 describe("isServerNetworkAccessible", () => {
   const served = [{ kind: "tailnet", httpBaseUrl: "https://host.example.ts.net:8443/" }] as const;
   it.each([
