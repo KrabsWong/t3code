@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Standalone E2EE tunnel client using Node FS/WebSocket.
 // @effect-diagnostics globalTimers:off - Reconnect backoff timer runs outside Effect fibers.
 // @effect-diagnostics globalFetch:off - Loopback HTTP bridge runs outside Effect fibers.
+// @effect-diagnostics globalDate:off - Heartbeat timestamps run outside Effect fibers.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import {
@@ -122,8 +123,7 @@ export function loadOrCreateE2eeIdentity(stateDir: string): E2eeIdentity {
 
 function toRelayHostWsUrl(relayUrl: string, tunnelId: string, relayAuthToken?: string): string {
   const parsed = new URL(relayUrl);
-  const wsProtocol =
-    parsed.protocol === "http:" || parsed.protocol === "ws:" ? "ws:" : "wss:";
+  const wsProtocol = parsed.protocol === "http:" || parsed.protocol === "ws:" ? "ws:" : "wss:";
   const url = new URL(`${wsProtocol}//${parsed.host}/host`);
   url.searchParams.set("tunnelId", tunnelId);
   if (relayAuthToken) {
@@ -137,6 +137,10 @@ function toLocalWsOrigin(localHttpOrigin: string): string {
   const wsProtocol = parsed.protocol === "https:" ? "wss:" : "ws:";
   return `${wsProtocol}//${parsed.host}`;
 }
+
+const HEARTBEAT_INTERVAL_MS = 25_000;
+const HEARTBEAT_STALE_MS = 45_000;
+const CONNECT_TIMEOUT_MS = 15_000;
 
 export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTunnelClientHandle {
   const identity = loadOrCreateE2eeIdentity(options.stateDir);
@@ -197,8 +201,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     }
 
     try {
-      const body =
-        frame.bodyBase64 !== undefined ? decodeBase64(frame.bodyBase64) : undefined;
+      const body = frame.bodyBase64 !== undefined ? decodeBase64(frame.bodyBase64) : undefined;
       const response = await fetch(targetUrl, {
         method: frame.method,
         headers,
@@ -331,12 +334,79 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     const ws = new WebSocket(relayHostWsUrl);
     currentWs = ws;
 
+    let lastActivityAt = Date.now();
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    let connectTimer: ReturnType<typeof setTimeout> | null = null;
+    let settledClose = false;
+
+    const clearTimers = () => {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (settledClose) return;
+      settledClose = true;
+      clearTimers();
+      if (currentWs === ws) {
+        currentWs = null;
+      }
+      // eslint-disable-next-line unicorn/no-useless-spread -- cleanupSession deletes from the map.
+      for (const sessionId of [...sessions.keys()]) {
+        cleanupSession(sessionId);
+      }
+      if (closed) return;
+      const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 30_000);
+      reconnectAttempt += 1;
+      reconnectTimer = setTimeout(connect, delayMs);
+    };
+
+    const forceDisconnect = () => {
+      try {
+        ws.close();
+      } catch {}
+      scheduleReconnect();
+    };
+
+    connectTimer = setTimeout(() => {
+      if (ws.readyState !== WebSocket.OPEN) {
+        forceDisconnect();
+      }
+    }, CONNECT_TIMEOUT_MS);
+
     ws.addEventListener("open", () => {
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
       reconnectAttempt = 0;
+      lastActivityAt = Date.now();
       options.onStatus?.(`E2EE tunnel connected: ${endpointUrl}`);
+      heartbeatTimer = setInterval(() => {
+        if (closed || currentWs !== ws || ws.readyState !== WebSocket.OPEN) {
+          clearTimers();
+          return;
+        }
+        if (Date.now() - lastActivityAt > HEARTBEAT_STALE_MS) {
+          forceDisconnect();
+          return;
+        }
+        try {
+          ws.send('{"type":"ping"}');
+        } catch {
+          forceDisconnect();
+        }
+      }, HEARTBEAT_INTERVAL_MS);
     });
 
     ws.addEventListener("message", (event) => {
+      lastActivityAt = Date.now();
       let envelope: {
         readonly type?: string;
         readonly sessionId?: string;
@@ -347,6 +417,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
       } catch {
         return;
       }
+      if (envelope.type === "pong") return;
       if (typeof envelope.sessionId !== "string") return;
 
       if (envelope.type === "session_open") {
@@ -403,21 +474,9 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
       }
     });
 
-    const scheduleReconnect = () => {
-      for (const sessionId of [...sessions.keys()]) {
-        cleanupSession(sessionId);
-      }
-      if (closed) return;
-      const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 30_000);
-      reconnectAttempt += 1;
-      reconnectTimer = setTimeout(connect, delayMs);
-    };
-
     ws.addEventListener("close", scheduleReconnect);
     ws.addEventListener("error", () => {
-      try {
-        ws.close();
-      } catch {}
+      forceDisconnect();
     });
   };
 
@@ -435,6 +494,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
+      // eslint-disable-next-line unicorn/no-useless-spread -- cleanupSession deletes from the map.
       for (const sessionId of [...sessions.keys()]) {
         cleanupSession(sessionId);
       }
