@@ -1,0 +1,12 @@
+name = "t3code-e2ee-relay"
+main = "worker.ts"
+compatibility_date = "2026-04-01"
+
+[durable_objects]
+bindings = [
+  { name = "E2EE_TUNNEL", class_name = "E2eeTunnelRoom" }
+]
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["E2eeTunnelRoom"]
