@@ -1,3 +1,4 @@
+import { parseE2eeEndpointUrl } from "@t3tools/shared/e2ee";
 import { readHostedPairingRequest } from "@t3tools/shared/remote";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react-native";
@@ -66,9 +67,10 @@ export function parsePairingUrl(url: string): { host: string; code: string } {
     const queryToken = parsed.searchParams.get("token");
     const code = hashToken || queryToken || "";
 
+    const e2ee = parseE2eeEndpointUrl(parsed.toString());
     parsed.hash = "";
     parsed.search = "";
-    parsed.pathname = "/";
+    parsed.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/";
     return { host: parsed.toString().replace(/\/$/, ""), code };
   } catch {
     return { host: trimmed, code: "" };

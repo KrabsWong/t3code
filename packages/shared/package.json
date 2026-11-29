@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./e2ee": {
+      "types": "./src/e2ee.ts",
+      "import": "./src/e2ee.ts"
+    },
     "./png": {
       "types": "./src/png.ts",
       "import": "./src/png.ts"

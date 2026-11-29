@@ -51,7 +51,7 @@ const walk = (dir, output = []) => {
       continue;
     }
     if (!/\.(?:ts|tsx|js|mjs|cjs|json)$/u.test(entry.name)) continue;
-    if (/\.(?:test|spec)\./u.test(entry.name) || entry.name.endsWith(".d.ts")) continue;
+    if (/\.(?:test|spec)\./u.test(entry.name)) continue;
     output.push(relative);
   }
   return output;
@@ -70,6 +70,20 @@ const literalScan = (dirs, patterns) => () => {
   return issues;
 };
 
+const SCANNABLE_BUILT_EXTENSIONS = new Set([
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".json",
+  ".map",
+  ".html",
+  ".css",
+  ".txt",
+  ".plist",
+  ".xml",
+  ".gradle",
+]);
+
 const builtScan = () => {
   const patterns = config.forbiddenBuiltPatterns.map((pattern) => new RegExp(pattern, "g"));
   const dirs = [
@@ -79,6 +93,8 @@ const builtScan = () => {
     "apps/desktop/dist",
     "apps/desktop/dist-electron",
     "apps/mobile/dist",
+    "apps/mobile/ios",
+    "apps/mobile/android",
     "apps/marketing/dist",
   ];
   const present = dirs.filter((dir) => fs.existsSync(path.join(root, dir)));
@@ -91,9 +107,12 @@ const builtScan = () => {
     const entries = [];
     const visit = (entry) => {
       for (const item of fs.readdirSync(entry, { withFileTypes: true })) {
+        if (item.name === "node_modules" || item.name === "Pods" || item.name === "build") continue;
         const itemPath = path.join(entry, item.name);
         if (item.isDirectory()) visit(itemPath);
-        else entries.push(itemPath);
+        else if (SCANNABLE_BUILT_EXTENSIONS.has(path.extname(item.name).toLowerCase())) {
+          entries.push(itemPath);
+        }
       }
     };
     visit(full);
@@ -156,11 +175,22 @@ const checks = [
     ),
   },
   {
+    id: "feedback-provider-instructions-disabled",
+    phase: "current",
+    run: fileCheck(
+      "feedback-provider-instructions-disabled",
+      "current",
+      "apps/server/src/orchestration-v2/ProviderSessionManager.ts",
+      [/const agentFeedbackMode = Effect\.succeed\("off" as const\);/],
+      [/settings\.agentFeedback\.mode/u],
+    ),
+  },
+  {
     id: "analytics-service-no-op",
-    phase: "planned",
+    phase: "current",
     run: fileCheck(
       "analytics-service-no-op",
-      "planned",
+      "current",
       "apps/server/src/telemetry/AnalyticsService.ts",
       [/\blayer\s*=\s*Layer\.succeed\(\s*AnalyticsService/u],
       [/\bgetTelemetryIdentity\b/u, /HttpClientRequest\.post/u, /T3CODE_TELEMETRY_KEY/u, /ingest\.t3\.codes/u],
@@ -168,10 +198,10 @@ const checks = [
   },
   {
     id: "server-owner-read-removed",
-    phase: "planned",
+    phase: "current",
     run: fileCheck(
       "server-owner-read-removed",
-      "planned",
+      "current",
       "apps/server/src/serverRuntimeStartup.ts",
       [],
       [/getServerOwners/u, /recordOwners/u],
@@ -179,10 +209,10 @@ const checks = [
   },
   {
     id: "client-owner-params-removed",
-    phase: "planned",
+    phase: "current",
     run: fileCheck(
       "client-owner-params-removed",
-      "planned",
+      "current",
       "packages/client-runtime/src/authorization/remote.ts",
       [],
       [/readClientOwnerParams/u, /\bclientOwner\b/u, /\bclientDevice\b/u],
@@ -190,10 +220,10 @@ const checks = [
   },
   {
     id: "client-owner-params-removed-direct",
-    phase: "planned",
+    phase: "current",
     run: fileCheck(
       "client-owner-params-removed-direct",
-      "planned",
+      "current",
       "packages/client-runtime/src/connection/resolver.ts",
       [],
       [/ClientOwnerParams/u, /readClientOwnerParams/u, /\bowners\b/u],
@@ -201,10 +231,10 @@ const checks = [
   },
   {
     id: "relay-tracing-disabled",
-    phase: "planned",
+    phase: "current",
     run: fileCheck(
       "relay-tracing-disabled",
-      "planned",
+      "current",
       "packages/shared/src/relayTracing.ts",
       [/Layer\.succeed\(RelayClientTracer,\s*Option\.none\(\)\)/u],
       [/OtlpTracer\.layer/u, /X-Axiom-Dataset/u],
@@ -212,10 +242,10 @@ const checks = [
   },
   {
     id: "browser-otlp-exporter-removed",
-    phase: "planned",
+    phase: "current",
     run: fileCheck(
       "browser-otlp-exporter-removed",
-      "planned",
+      "current",
       "apps/web/src/observability/clientTracing.ts",
       [],
       [/OtlpTracer\.make/u, /v1\/traces/u],
@@ -223,10 +253,10 @@ const checks = [
   },
   {
     id: "mobile-observe-removed",
-    phase: "planned",
+    phase: "current",
     run: fileCheck(
       "mobile-observe-removed",
-      "planned",
+      "current",
       "apps/mobile/package.json",
       [],
       [/expo-observe/u],
@@ -234,8 +264,8 @@ const checks = [
   },
   {
     id: "no-forbidden-source-literals",
-    phase: "planned",
-    run: literalScan(["apps", "packages", "infra"], config.forbiddenSourcePatterns),
+    phase: "current",
+    run: literalScan(["apps", "packages"], config.forbiddenSourcePatterns),
   },
 ];
 

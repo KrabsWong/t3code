@@ -3,6 +3,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./e2ee": {
+      "types": "./src/e2ee/transport.ts",
+      "default": "./src/e2ee/transport.ts"
+    },
     "./pull-request-diff-fold": {
       "types": "./src/pullRequestDiffFold.ts",
       "default": "./src/pullRequestDiffFold.ts"

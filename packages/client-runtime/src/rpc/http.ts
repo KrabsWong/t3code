@@ -11,7 +11,9 @@ import {
   type EnvironmentResourceNotFoundError,
   type EnvironmentScopeRequiredError,
 } from "@t3tools/contracts";
+import { parseE2eeEndpointUrl } from "@t3tools/shared/e2ee";
 import * as HttpObservability from "@t3tools/shared/httpObservability";
+import { wrapE2eeFetch } from "../e2ee/transport.ts";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -95,13 +97,16 @@ export const layerRemoteHttpClient = (
   fetchFn: typeof globalThis.fetch,
 ): Layer.Layer<HttpClient.HttpClient> =>
   Layer.merge(
-    FetchHttpClient.layer.pipe(Layer.provide(Layer.succeed(FetchHttpClient.Fetch, fetchFn))),
+    FetchHttpClient.layer.pipe(
+      Layer.provide(Layer.succeed(FetchHttpClient.Fetch, wrapE2eeFetch(fetchFn))),
+    ),
     HttpObservability.layer,
   );
 
 const remoteApiBaseUrl = (httpBaseUrl: string): string => {
+  const e2ee = parseE2eeEndpointUrl(httpBaseUrl);
   const url = new URL(httpBaseUrl);
-  url.pathname = "/";
+  url.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/";
   url.search = "";
   url.hash = "";
   return url.toString();
