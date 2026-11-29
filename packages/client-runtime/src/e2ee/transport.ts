@@ -166,10 +166,15 @@ class E2eeVirtualWebSocket {
   }
 }
 
+const CLIENT_HEARTBEAT_INTERVAL_MS = 25_000;
+const CLIENT_HEARTBEAT_STALE_MS = 45_000;
+
 export class E2eeClientTunnel {
   private ws: WebSocket | null = null;
   private cipher: E2eeCipherState | null = null;
   private readyPromise: Promise<void> | null = null;
+  private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+  private lastActivityAt = 0;
   private nextStreamId = 1;
   private readonly pendingHttp = new Map<number, PendingHttpRequest>();
   private readonly virtualSockets = new Map<number, E2eeVirtualWebSocket>();
@@ -188,6 +193,10 @@ export class E2eeClientTunnel {
   private reset(error: Error): void {
     this.cipher = null;
     this.readyPromise = null;
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     if (this.ws) {
       try {
         this.ws.close();
@@ -240,11 +249,15 @@ export class E2eeClientTunnel {
       });
 
       ws.addEventListener("message", (event) => {
-        let msg: E2eeWireMessage;
+        this.lastActivityAt = Date.now();
+        let msg: E2eeWireMessage | { readonly type?: string };
         try {
-          msg = JSON.parse(String(event.data)) as E2eeWireMessage;
+          msg = JSON.parse(String(event.data)) as E2eeWireMessage | { readonly type?: string };
         } catch {
           fail(new Error("Invalid E2EE wire message from relay."));
+          return;
+        }
+        if (msg.type === "pong") {
           return;
         }
 
@@ -254,9 +267,27 @@ export class E2eeClientTunnel {
             return;
           }
           try {
-            this.cipher = completeServerHello({ pending: pendingHandshake, hello: msg });
+            this.cipher = completeServerHello({
+              pending: pendingHandshake,
+              hello: msg as Extract<E2eeWireMessage, { readonly type: "server_hello" }>,
+            });
             settled = true;
             clearTimeout(timer);
+            this.lastActivityAt = Date.now();
+            this.heartbeatTimer = setInterval(() => {
+              if (!this.ws || this.ws !== ws || ws.readyState !== WebSocket.OPEN) {
+                return;
+              }
+              if (Date.now() - this.lastActivityAt > CLIENT_HEARTBEAT_STALE_MS) {
+                fail(new Error("E2EE relay heartbeat timed out."));
+                return;
+              }
+              try {
+                ws.send('{"type":"ping"}');
+              } catch {
+                fail(new Error("Failed to send E2EE relay heartbeat."));
+              }
+            }, CLIENT_HEARTBEAT_INTERVAL_MS);
             resolve();
           } catch (error) {
             fail(error instanceof Error ? error : new Error(String(error)));
@@ -271,7 +302,9 @@ export class E2eeClientTunnel {
 
         let frame: E2eeTunnelFrame;
         try {
-          frame = this.cipher.decryptFrame(msg);
+          frame = this.cipher.decryptFrame(
+            msg as Extract<E2eeWireMessage, { readonly type: "cipher" }>,
+          );
         } catch (error) {
           fail(error instanceof Error ? error : new Error(String(error)));
           return;

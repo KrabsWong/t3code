@@ -125,6 +125,10 @@ export async function createE2eeRelayServer(
           } catch {
             return;
           }
+          if (parsed.type === "ping") {
+            safeSend(ws, '{"type":"pong"}');
+            return;
+          }
           if (typeof parsed.sessionId !== "string") return;
           const clientWs = slot.clients.get(parsed.sessionId);
           if (!clientWs) return;
@@ -174,6 +178,14 @@ export async function createE2eeRelayServer(
             payload = JSON.parse(String(raw));
           } catch {
             ws.close(1003, "Invalid E2EE frame");
+            return;
+          }
+          if (
+            typeof payload === "object" &&
+            payload !== null &&
+            (payload as { readonly type?: unknown }).type === "ping"
+          ) {
+            safeSend(ws, '{"type":"pong"}');
             return;
           }
           safeSend(

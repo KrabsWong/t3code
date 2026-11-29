@@ -138,6 +138,10 @@ function toLocalWsOrigin(localHttpOrigin: string): string {
   return `${wsProtocol}//${parsed.host}`;
 }
 
+const HEARTBEAT_INTERVAL_MS = 25_000;
+const HEARTBEAT_STALE_MS = 45_000;
+const CONNECT_TIMEOUT_MS = 15_000;
+
 export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTunnelClientHandle {
   const identity = loadOrCreateE2eeIdentity(options.stateDir);
   const endpointUrl = formatE2eeEndpointUrl({
@@ -331,12 +335,78 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     const ws = new WebSocket(relayHostWsUrl);
     currentWs = ws;
 
+    let lastActivityAt = Date.now();
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    let connectTimer: ReturnType<typeof setTimeout> | null = null;
+    let settledClose = false;
+
+    const clearTimers = () => {
+      if (heartbeatTimer) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
+    };
+
+    const scheduleReconnect = () => {
+      if (settledClose) return;
+      settledClose = true;
+      clearTimers();
+      if (currentWs === ws) {
+        currentWs = null;
+      }
+      for (const sessionId of [...sessions.keys()]) {
+        cleanupSession(sessionId);
+      }
+      if (closed) return;
+      const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 30_000);
+      reconnectAttempt += 1;
+      reconnectTimer = setTimeout(connect, delayMs);
+    };
+
+    const forceDisconnect = () => {
+      try {
+        ws.close();
+      } catch {}
+      scheduleReconnect();
+    };
+
+    connectTimer = setTimeout(() => {
+      if (ws.readyState !== WebSocket.OPEN) {
+        forceDisconnect();
+      }
+    }, CONNECT_TIMEOUT_MS);
+
     ws.addEventListener("open", () => {
+      if (connectTimer) {
+        clearTimeout(connectTimer);
+        connectTimer = null;
+      }
       reconnectAttempt = 0;
+      lastActivityAt = Date.now();
       options.onStatus?.(`E2EE tunnel connected: ${endpointUrl}`);
+      heartbeatTimer = setInterval(() => {
+        if (closed || currentWs !== ws || ws.readyState !== WebSocket.OPEN) {
+          clearTimers();
+          return;
+        }
+        if (Date.now() - lastActivityAt > HEARTBEAT_STALE_MS) {
+          forceDisconnect();
+          return;
+        }
+        try {
+          ws.send('{"type":"ping"}');
+        } catch {
+          forceDisconnect();
+        }
+      }, HEARTBEAT_INTERVAL_MS);
     });
 
     ws.addEventListener("message", (event) => {
+      lastActivityAt = Date.now();
       let envelope: {
         readonly type?: string;
         readonly sessionId?: string;
@@ -347,6 +417,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
       } catch {
         return;
       }
+      if (envelope.type === "pong") return;
       if (typeof envelope.sessionId !== "string") return;
 
       if (envelope.type === "session_open") {
@@ -403,21 +474,9 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
       }
     });
 
-    const scheduleReconnect = () => {
-      for (const sessionId of [...sessions.keys()]) {
-        cleanupSession(sessionId);
-      }
-      if (closed) return;
-      const delayMs = Math.min(1000 * 2 ** reconnectAttempt, 30_000);
-      reconnectAttempt += 1;
-      reconnectTimer = setTimeout(connect, delayMs);
-    };
-
     ws.addEventListener("close", scheduleReconnect);
     ws.addEventListener("error", () => {
-      try {
-        ws.close();
-      } catch {}
+      forceDisconnect();
     });
   };
 
