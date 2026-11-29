@@ -32,6 +32,14 @@ function safeSend(ws: WebSocket, payload: string): void {
 }
 
 export class E2eeTunnelRoom extends DurableObject<Env> {
+  constructor(ctx: DurableObjectState, env: Env) {
+    super(ctx, env);
+    // Respond to keepalive pings at the edge without waking the Durable Object.
+    this.ctx.setWebSocketAutoResponse(
+      new WebSocketRequestResponsePair('{"type":"ping"}', '{"type":"pong"}'),
+    );
+  }
+
   override async fetch(request: Request): Promise<Response> {
     if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
       return new Response("Expected WebSocket upgrade", { status: 426 });
@@ -101,6 +109,10 @@ export class E2eeTunnelRoom extends DurableObject<Env> {
       try {
         parsed = JSON.parse(raw);
       } catch {
+        return;
+      }
+      if (parsed.type === "ping") {
+        safeSend(ws, '{"type":"pong"}');
         return;
       }
       if (typeof parsed.sessionId !== "string") return;
