@@ -1,6 +1,10 @@
+import { formatE2eeEndpointUrl, generateE2eeIdentity } from "@t3tools/shared/e2ee";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  directE2eeAdvertisedEndpoints,
+  isQrShareableEndpoint,
   isServerNetworkAccessible,
+  resolveAdvertisedEndpointPairingUrl,
   resolveCurrentOriginPairingUrl,
   selectQrEndpointOption,
   togglePairingScopeSelection,
@@ -71,6 +75,26 @@ describe("selectQrEndpointOption", () => {
   it("skips non-QR-shareable options in the fallback so the panel never opens on loopback", () => {
     expect(selectQrEndpointOption(options, "tailscale-ip:gone", "nope")?.id).toBe(
       "tailscale-ip:http://100.84.12.7:4780",
+    );
+  });
+});
+
+describe("directE2eeAdvertisedEndpoints", () => {
+  it("converts e2ee direct endpoints into QR-shareable advertised endpoints", () => {
+    const e2eeUrl = formatE2eeEndpointUrl({
+      relayUrl: "https://t3-relay.example.com",
+      hostPublicKey: generateE2eeIdentity().publicKey,
+    });
+    const endpoints = directE2eeAdvertisedEndpoints([
+      { kind: "lan", httpBaseUrl: "http://192.168.1.10:3773/" },
+      { kind: "e2ee", httpBaseUrl: e2eeUrl },
+    ]);
+    expect(endpoints).toHaveLength(1);
+    const endpoint = endpoints[0]!;
+    expect(endpoint.httpBaseUrl).toBe(e2eeUrl);
+    expect(isQrShareableEndpoint(endpoint)).toBe(true);
+    expect(resolveAdvertisedEndpointPairingUrl(endpoint, "PAIRCODE")).toBe(
+      `${e2eeUrl}#token=PAIRCODE`,
     );
   });
 });

@@ -25,6 +25,7 @@ import {
 } from "@t3tools/shared/hostClassification";
 
 import * as ServerConfig from "../config.ts";
+import { getActiveE2eeEndpointUrl } from "../e2ee/E2eeTunnelClient.ts";
 import * as ServerEnvironment from "./ServerEnvironment.ts";
 import {
   isLoopbackHost,
@@ -216,9 +217,14 @@ export const make = Effect.gen(function* () {
       latestBoundCapture !== null && captureSeq < latestBoundCapture.seq
         ? latestBoundCapture.endpoints
         : (latestBoundCapture = { seq: captureSeq, endpoints: bound }).endpoints;
-    return Option.isSome(servedUrl)
-      ? [...endpoints, { kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
-      : endpoints;
+    const e2eeUrl = getActiveE2eeEndpointUrl();
+    return [
+      ...endpoints,
+      ...(Option.isSome(servedUrl)
+        ? [{ kind: "tailnet" as const, httpBaseUrl: servedUrl.value }]
+        : []),
+      ...(e2eeUrl !== null ? [{ kind: "e2ee" as const, httpBaseUrl: e2eeUrl }] : []),
+    ];
   });
 
   const resolve = Effect.gen(function* () {

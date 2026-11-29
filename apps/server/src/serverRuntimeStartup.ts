@@ -55,7 +55,11 @@ import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import { headlessServeOutput, resolveLocalOrigin } from "./startupAccess.ts";
-import { startE2eeTunnelClient } from "./e2ee/E2eeTunnelClient.ts";
+import {
+  loadE2eeRelayFileConfig,
+  startE2eeTunnelClient,
+  writeE2eePairingFile,
+} from "./e2ee/E2eeTunnelClient.ts";
 
 export class ServerRuntimeStartupError extends Schema.TaggedError<ServerRuntimeStartupError>()(
   "ServerRuntimeStartupError",
@@ -657,9 +661,11 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
     yield* runStartupPhase("http.wait", Deferred.await(httpListening));
 
     const hostEnv = yield* HostProcess.Environment;
-    const e2eeRelayUrl = hostEnv.T3CODE_E2EE_RELAY_URL?.trim();
+    const fileRelayConfig = loadE2eeRelayFileConfig(serverConfig.stateDir);
+    const e2eeRelayUrl = hostEnv.T3CODE_E2EE_RELAY_URL?.trim() || fileRelayConfig?.relayUrl;
     if (e2eeRelayUrl) {
-      const e2eeRelayToken = hostEnv.T3CODE_E2EE_RELAY_TOKEN?.trim() || undefined;
+      const e2eeRelayToken =
+        hostEnv.T3CODE_E2EE_RELAY_TOKEN?.trim() || fileRelayConfig?.relayAuthToken;
       const localOrigin = resolveLocalOrigin(serverConfig.host, serverConfig.port);
       const e2eeTunnel = yield* Effect.acquireRelease(
         Effect.sync(() =>
@@ -676,6 +682,10 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       const e2eePairingUrl = yield* serverAuth
         .issueStartupPairingUrl(e2eeTunnel.endpointUrl)
         .pipe(Effect.orElseSucceed(() => e2eeTunnel.endpointUrl));
+      writeE2eePairingFile(serverConfig.stateDir, {
+        endpointUrl: e2eeTunnel.endpointUrl,
+        pairingUrl: e2eePairingUrl,
+      });
       yield* Console.log(`  e2eeEndpoint: ${e2eeTunnel.endpointUrl}`);
       yield* Console.log(`  e2eePairingUrl: ${e2eePairingUrl}`);
     }

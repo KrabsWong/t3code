@@ -6,6 +6,7 @@ import type {
   AdvertisedEndpointSource,
   AdvertisedEndpointStatus,
 } from "@t3tools/contracts";
+import { parseE2eeEndpointUrl } from "./e2ee.ts";
 
 export interface CreateAdvertisedEndpointInput {
   readonly id: string;
@@ -32,7 +33,8 @@ export function normalizeHttpBaseUrl(rawValue: string): string {
     throw new Error(`Endpoint must use HTTP or HTTPS. Received ${url.protocol}`);
   }
 
-  url.pathname = "/";
+  const e2ee = parseE2eeEndpointUrl(url.toString());
+  url.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/";
   url.search = "";
   url.hash = "";
   return url.toString();

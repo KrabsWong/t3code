@@ -323,6 +323,7 @@ export function mergeLearnedRoutes(input: {
   const reported = new Map<string, URL>();
   const tailscaleOrigins = new Set<string>();
   for (const endpoint of input.reported) {
+    if (endpoint.kind === "e2ee") continue;
     let url: URL;
     try {
       url = new URL(endpoint.httpBaseUrl);

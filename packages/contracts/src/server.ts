@@ -1053,8 +1053,8 @@ export function environmentThemeFileHasColors(file: EnvironmentThemeFile): boole
   );
 }
 
-/** tailnet means this machine's Tailscale interface; other private addresses are lan. */
-export const ServerDirectEndpointKind = Schema.Literals(["lan", "tailnet"]);
+/** tailnet means this machine's Tailscale interface; e2ee is a self-hosted E2EE relay; other private addresses are lan. */
+export const ServerDirectEndpointKind = Schema.Literals(["lan", "tailnet", "e2ee"]);
 export type ServerDirectEndpointKind = typeof ServerDirectEndpointKind.Type;
 
 export const ServerDirectEndpoint = Schema.Struct({
