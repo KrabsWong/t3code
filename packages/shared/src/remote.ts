@@ -1,4 +1,5 @@
 import * as Schema from "effect/Schema";
+import { parseE2eeEndpointUrl } from "./e2ee.ts";
 
 import { parseUrl } from "./url.ts";
 
@@ -101,33 +102,36 @@ const normalizeRemoteBaseUrl = (
       protocol: url.protocol,
     });
   }
-  url.pathname = "/";
+  const e2ee = parseE2eeEndpointUrl(url.toString());
+  url.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/";
   url.search = "";
   url.hash = "";
   return url;
 };
 
 const toHttpBaseUrl = (url: URL): string => {
+  const e2ee = parseE2eeEndpointUrl(url.toString());
   const next = new URL(url.toString());
   if (next.protocol === "ws:") {
     next.protocol = "http:";
   } else if (next.protocol === "wss:") {
     next.protocol = "https:";
   }
-  next.pathname = "/";
+  next.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/";
   next.search = "";
   next.hash = "";
   return next.toString();
 };
 
 const toWsBaseUrl = (url: URL): string => {
+  const e2ee = parseE2eeEndpointUrl(url.toString());
   const next = new URL(url.toString());
   if (next.protocol === "http:") {
     next.protocol = "ws:";
   } else if (next.protocol === "https:") {
     next.protocol = "wss:";
   }
-  next.pathname = "/";
+  next.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/";
   next.search = "";
   next.hash = "";
   return next.toString();

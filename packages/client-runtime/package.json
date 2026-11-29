@@ -6,6 +6,10 @@
     "./mobile-terminal-input": "./src/mobileTerminalInput.ts",
     "./mobile-thread-title": "./src/mobileThreadTitle.ts",
     "./list-format": "./src/listFormat.ts",
+    "./e2ee": {
+      "types": "./src/e2ee/transport.ts",
+      "default": "./src/e2ee/transport.ts"
+    },
     "./read-aloud": "./src/readAloud.ts",
     "./welcome-motion": "./src/welcomeMotion.ts",
     "./navigation-entries": {

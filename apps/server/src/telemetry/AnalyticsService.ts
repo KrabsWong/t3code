@@ -26,8 +26,10 @@ export class AnalyticsService extends Context.Service<
 export const layer = Layer.succeed(
   AnalyticsService,
   AnalyticsService.of({
-    record: () => Effect.succeed(false),
+    record: Effect.fn("AnalyticsService.record")(function* () {
+      return false;
+    }),
     flush: Effect.void,
-    recordOwners: () => Effect.void,
+    recordOwners: Effect.fn("AnalyticsService.recordOwners")(function* () {}),
   }),
 );
