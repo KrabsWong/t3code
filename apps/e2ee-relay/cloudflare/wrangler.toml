@@ -3,9 +3,7 @@ main = "worker.ts"
 compatibility_date = "2026-04-01"
 
 [durable_objects]
-bindings = [
-  { name = "E2EE_TUNNEL", class_name = "E2eeTunnelRoom" }
-]
+bindings = [{ name = "E2EE_TUNNEL", class_name = "E2eeTunnelRoom" }]
 
 [[migrations]]
 tag = "v1"

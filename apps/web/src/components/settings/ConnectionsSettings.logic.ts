@@ -402,6 +402,7 @@ export function toDesktopClientSessionRecord(
 
 const E2EE_RELAY_ENDPOINT_PROVIDER = {
   id: "e2ee-relay",
+  // oxlint-disable-next-line t3code/no-untranslated-copy -- Proper protocol name; keep out of upstream i18n catalogs.
   label: "E2EE Relay",
   kind: "tunnel",
   isAddon: false,
@@ -422,6 +423,7 @@ export function directE2eeAdvertisedEndpoints(
       endpoints.push(
         createAdvertisedEndpoint({
           id: `e2ee-relay:${endpoint.httpBaseUrl}`,
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- Proper protocol name; keep out of upstream i18n catalogs.
           label: "E2EE Relay",
           provider: E2EE_RELAY_ENDPOINT_PROVIDER,
           httpBaseUrl: endpoint.httpBaseUrl,
