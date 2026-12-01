@@ -188,10 +188,7 @@ export async function createE2eeRelayServer(
             safeSend(ws, '{"type":"pong"}');
             return;
           }
-          safeSend(
-            slot.hostSocket,
-            JSON.stringify({ type: "frame", sessionId, payload }),
-          );
+          safeSend(slot.hostSocket, JSON.stringify({ type: "frame", sessionId, payload }));
         });
 
         ws.on("close", () => {

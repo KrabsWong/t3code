@@ -23,9 +23,7 @@ function hexToBytes(hex: string): Uint8Array {
 
 describe("e2ee ChaCha20-Poly1305 & X25519 protocol", () => {
   it("matches RFC 8439 Section 2.8.2 test vector", () => {
-    const key = hexToBytes(
-      "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
-    );
+    const key = hexToBytes("808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f");
     const nonce = hexToBytes("070000004041424344454647");
     const aad = hexToBytes("50515253c0c1c2c3c4c5c6c7");
     const plaintext = new TextEncoder().encode(

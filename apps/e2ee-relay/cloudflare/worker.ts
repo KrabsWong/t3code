@@ -204,8 +204,9 @@ export default {
     if (url.pathname === "/host" && env.E2EE_RELAY_TOKEN) {
       const authHeader = request.headers.get("Authorization");
       const queryToken = url.searchParams.get("token");
-      const provided =
-        authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : queryToken;
+      const provided = authHeader?.startsWith("Bearer ")
+        ? authHeader.slice("Bearer ".length)
+        : queryToken;
       if (!provided || !timingSafeEqualString(provided, env.E2EE_RELAY_TOKEN)) {
         return new Response("Unauthorized", { status: 401 });
       }

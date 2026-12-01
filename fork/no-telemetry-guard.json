@@ -13,7 +13,9 @@
     "VITE_RELAY_OTLP_TRACES_",
     "EXPO_PUBLIC_OTLP_",
     "T3CODE_RELAY_CLIENT_OTLP_",
-    "userdata/anonymous-id"
+    "userdata/anonymous-id",
+    "OTLP_TRACES_PROXY_PATH",
+    "/api/observability/v1/traces"
   ],
   "forbiddenBuiltPatterns": [
     "ingest\\.t3\\.codes",

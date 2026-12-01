@@ -41,23 +41,23 @@
 
 ## 2. 已复核事实
 
-| 结论 | 判定 | 关键证据与修正 |
-|---|---|---|
-| `AnalyticsService` 是唯一产品分析 POST 出口 | 确认 | `apps/server/src/telemetry/AnalyticsService.ts:247-252`；默认 host 在 `:74-76`。no-op layer 可停止投递。实现时需要保留 `type TelemetryOwner` import，因为 Service 接口在 `:102-105` 使用它。 |
-| DNT / `T3CODE_TELEMETRY_ENABLED=false` 不能阻止匿名 ID 文件 | 确认 | `AnalyticsService.ts:136-156` 的开关是延迟求值，`getTelemetryIdentity()` 在 layer 构建时无条件执行；`Identify.ts:103-133` 写入 `userdata/anonymous-id`。直接替换 `layer` 使 `make` 不执行即可避免。 |
-| no-op 后仍会本地读取 Connect 账号哈希 | 确认 | `apps/server/src/serverRuntimeStartup.ts:178` 调用 `recordOwners(getServerOwners(...))`；`Identify.ts:151-163` 读取本地 secret 并哈希。零身份读取必须删除该调用。 |
-| `clientOwner/clientDevice` 不参与鉴权 | 确认 | 生成与写入在 `packages/client-runtime/src/authorization/remote.ts:45-62,108-113,298-302,354-359`；服务端只交给 `recordOwners`（`apps/server/src/ws.ts:885-900,3864-3865`）。鉴权消费 `wsTicket/dpop`。 |
-| `clientSurface/clientDeviceModel` 等是分析字段 | 确认 | `apps/server/src/ws.ts:837-878` 的函数名是 `readClientAnalyticsProps`，结果进入 `feature.used` 和 `client.turn.requested`。不能称为“普通元数据”。 |
-| `RelayTracing.layer` 返回 None 足以让 wrapper 透传 | 确认 | `packages/shared/src/relayTracing.ts:29-59,166-209`；`apps/server/src/cloud/traceRelayRequest.ts:23-25` 在 None 时直接返回原 effect。 |
-| 仅关 relay wrapper 不足够 | 确认 | web exporter `apps/web/src/observability/clientTracing.ts:110-115`；server traces/metrics `apps/server/src/observability/Observability.ts:57-97`；server logs `apps/server/src/serverLogger.ts:57-78`；desktop `apps/desktop/src/app/DesktopObservability.ts:627-685`；proxy `apps/server/src/http.ts:435-478`；Test 按钮 `OtlpEndpointCheck.ts:50-71`。 |
-| Web 有两套 OTLP 相关配置 | 确认 | `apps/web/vite.config.ts:38-40,339-343` 注入 relay tracing；`apps/web/src/observability/clientTracing.ts:84-115` 发往同源 proxy。二者需分别关闭。 |
-| 移动端崩溃/连接 trace 不是“只改默认值” | 确认 | `apps/mobile/src/persistence/mobile-preferences.ts:157-160,356-360` 是未关即开；`apps/mobile/app.config.ts:22-26,489-497` 有 native observe 与默认 Axiom URL；已有显式 `true` 会覆盖默认值。 |
-| Web 也有 analytics device ID | 确认 | `apps/web/src/connection/platform.ts:352-364,462` 使用 localStorage key `t3code:analytics-device-id`；移动端是 `t3code.analytics.device-id`（`apps/mobile/src/persistence/mobile-storage.ts:12,194`）。 |
-| `agent_feedback` migration 不能改旧文件 | 确认 | `apps/server/src/persistence/Migrations.ts:243,363-366` 只执行 `id > latestRecordedId`。删表必须新增 migration。 |
-| no-op analytics 会让 feedback 卡片显示 cancelled | 确认 | `apps/server/src/feedback/FeedbackStore.ts:208-227,351-356`；不会误报 sent。 |
-| 本地数据库无应用层加密 | 确认 | iOS `apps/mobile/src/persistence/mobile-database.ts:122,127`；host `packages/shared/src/nodeSqliteClient.ts:210,685`；目录/secret 仅权限控制。依赖 OS 全盘加密。 |
-| `telemetryChannel` 不能删除 | 确认 | `apps/server/src/policy/ManagedPolicy.ts:183` 用其决定 dev managed-policy override；也用于 `apps/server/src/config.ts:136` 的 OTLP resource。 |
-| feedback 最低成本禁用尚未覆盖模型指令 | 确认 | `apps/server/src/orchestration-v2/ProviderSessionManager.ts:500-505,2741-2742` 仍读取持久化设置；`packages/provider-core/src/server/runtimeInstructions.ts:39-40` 会写入 `t3_feedback` 指令。 |
+| 结论                                                        | 判定 | 关键证据与修正                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AnalyticsService` 是唯一产品分析 POST 出口                 | 确认 | `apps/server/src/telemetry/AnalyticsService.ts:247-252`；默认 host 在 `:74-76`。no-op layer 可停止投递。实现时需要保留 `type TelemetryOwner` import，因为 Service 接口在 `:102-105` 使用它。                                                                                                                                                             |
+| DNT / `T3CODE_TELEMETRY_ENABLED=false` 不能阻止匿名 ID 文件 | 确认 | `AnalyticsService.ts:136-156` 的开关是延迟求值，`getTelemetryIdentity()` 在 layer 构建时无条件执行；`Identify.ts:103-133` 写入 `userdata/anonymous-id`。直接替换 `layer` 使 `make` 不执行即可避免。                                                                                                                                                      |
+| no-op 后仍会本地读取 Connect 账号哈希                       | 确认 | `apps/server/src/serverRuntimeStartup.ts:178` 调用 `recordOwners(getServerOwners(...))`；`Identify.ts:151-163` 读取本地 secret 并哈希。零身份读取必须删除该调用。                                                                                                                                                                                        |
+| `clientOwner/clientDevice` 不参与鉴权                       | 确认 | 生成与写入在 `packages/client-runtime/src/authorization/remote.ts:45-62,108-113,298-302,354-359`；服务端只交给 `recordOwners`（`apps/server/src/ws.ts:885-900,3864-3865`）。鉴权消费 `wsTicket/dpop`。                                                                                                                                                   |
+| `clientSurface/clientDeviceModel` 等是分析字段              | 确认 | `apps/server/src/ws.ts:837-878` 的函数名是 `readClientAnalyticsProps`，结果进入 `feature.used` 和 `client.turn.requested`。不能称为“普通元数据”。                                                                                                                                                                                                        |
+| `RelayTracing.layer` 返回 None 足以让 wrapper 透传          | 确认 | `packages/shared/src/relayTracing.ts:29-59,166-209`；`apps/server/src/cloud/traceRelayRequest.ts:23-25` 在 None 时直接返回原 effect。                                                                                                                                                                                                                    |
+| 仅关 relay wrapper 不足够                                   | 确认 | web exporter `apps/web/src/observability/clientTracing.ts:110-115`；server traces/metrics `apps/server/src/observability/Observability.ts:57-97`；server logs `apps/server/src/serverLogger.ts:57-78`；desktop `apps/desktop/src/app/DesktopObservability.ts:627-685`；proxy `apps/server/src/http.ts:435-478`；Test 按钮 `OtlpEndpointCheck.ts:50-71`。 |
+| Web 有两套 OTLP 相关配置                                    | 确认 | `apps/web/vite.config.ts:38-40,339-343` 注入 relay tracing；`apps/web/src/observability/clientTracing.ts:84-115` 发往同源 proxy。二者需分别关闭。                                                                                                                                                                                                        |
+| 移动端崩溃/连接 trace 不是“只改默认值”                      | 确认 | `apps/mobile/src/persistence/mobile-preferences.ts:157-160,356-360` 是未关即开；`apps/mobile/app.config.ts:22-26,489-497` 有 native observe 与默认 Axiom URL；已有显式 `true` 会覆盖默认值。                                                                                                                                                             |
+| Web 也有 analytics device ID                                | 确认 | `apps/web/src/connection/platform.ts:352-364,462` 使用 localStorage key `t3code:analytics-device-id`；移动端是 `t3code.analytics.device-id`（`apps/mobile/src/persistence/mobile-storage.ts:12,194`）。                                                                                                                                                  |
+| `agent_feedback` migration 不能改旧文件                     | 确认 | `apps/server/src/persistence/Migrations.ts:243,363-366` 只执行 `id > latestRecordedId`。删表必须新增 migration。                                                                                                                                                                                                                                         |
+| no-op analytics 会让 feedback 卡片显示 cancelled            | 确认 | `apps/server/src/feedback/FeedbackStore.ts:208-227,351-356`；不会误报 sent。                                                                                                                                                                                                                                                                             |
+| 本地数据库无应用层加密                                      | 确认 | iOS `apps/mobile/src/persistence/mobile-database.ts:122,127`；host `packages/shared/src/nodeSqliteClient.ts:210,685`；目录/secret 仅权限控制。依赖 OS 全盘加密。                                                                                                                                                                                         |
+| `telemetryChannel` 不能删除                                 | 确认 | `apps/server/src/policy/ManagedPolicy.ts:183` 用其决定 dev managed-policy override；也用于 `apps/server/src/config.ts:136` 的 OTLP resource。                                                                                                                                                                                                            |
+| feedback 最低成本禁用尚未覆盖模型指令                       | 确认 | `apps/server/src/orchestration-v2/ProviderSessionManager.ts:500-505,2741-2742` 仍读取持久化设置；`packages/provider-core/src/server/runtimeInstructions.ts:39-40` 会写入 `t3_feedback` 指令。                                                                                                                                                            |
 
 ## 3. 修订后的实施计划
 
@@ -269,18 +269,18 @@ vp run check:changed
 
 ## 6. 风险登记
 
-| 风险 | 缓解 |
-|---|---|
-| 删除 schema/RPC 造成版本不兼容 | 保留字段，停止 exporter 消费和 UI |
-| `telemetryChannel` 被误删 | 保留或语义重命名，同步 ManagedPolicy |
-| 改旧 migration | 只新增 migration |
-| 移动端 native Observe 残留 | 删除依赖/配置、清 native cache、抓包验收 |
-| guard 假阳性/假阴性 | 修 resolver、词边界、dist 空扫描、扫描范围 |
-| rebase hook 不是阻断 | CI/pre-push strict guard，wrapper 明确恢复路径 |
-| 高 churn 文件冲突 | 客户端停止生成，服务端保留兼容解析；最小化 schema 改动 |
-| 把 Codex `/feedback` 当成 agent feedback | 按模块处理，不做文本全局删除 |
-| 把 provider API 当遥测 | 用 Replay/local provider 做端到端验证 |
-| 文档再次过期 | 每个 Phase 完成后更新本文件并运行 guard |
+| 风险                                     | 缓解                                                   |
+| ---------------------------------------- | ------------------------------------------------------ |
+| 删除 schema/RPC 造成版本不兼容           | 保留字段，停止 exporter 消费和 UI                      |
+| `telemetryChannel` 被误删                | 保留或语义重命名，同步 ManagedPolicy                   |
+| 改旧 migration                           | 只新增 migration                                       |
+| 移动端 native Observe 残留               | 删除依赖/配置、清 native cache、抓包验收               |
+| guard 假阳性/假阴性                      | 修 resolver、词边界、dist 空扫描、扫描范围             |
+| rebase hook 不是阻断                     | CI/pre-push strict guard，wrapper 明确恢复路径         |
+| 高 churn 文件冲突                        | 客户端停止生成，服务端保留兼容解析；最小化 schema 改动 |
+| 把 Codex `/feedback` 当成 agent feedback | 按模块处理，不做文本全局删除                           |
+| 把 provider API 当遥测                   | 用 Replay/local provider 做端到端验证                  |
+| 文档再次过期                             | 每个 Phase 完成后更新本文件并运行 guard                |
 
 ## 7. 推荐执行顺序
 
@@ -407,3 +407,22 @@ vp run eas:ios:preview
 4. 重新运行 `npm run verify:no-telemetry`。
 
 静态扫描不能替代 native 产物和运行时抓包验证；Phase 4 完成后这一条是必做验收。
+
+### 8.6 预期内的 check 差异（轻量维护策略）
+
+为避免过度侵入上游源码并在后续 `rebase upstream/main` 时产生高频冲突（如 11 个语言译文 JSON 与上游遥测测试），本 fork 刻意保留上游原有结构。因此运行仓库级 check 时，以下失败属于**预期内且不影响零遥测与 App 正常使用**的结果：
+
+1. **`vp run check:changed` 中的 6 个上游遥测测试文件（15 个用例）**：
+   - `apps/server/src/serverLogger.test.ts`（4）
+   - `apps/server/src/cloud/relayTracing.test.ts`（2）
+   - `apps/server/src/observability/OtlpEndpointCheck.test.ts`（5）
+   - `packages/shared/src/relayTracing.test.ts`（1）
+   - `apps/desktop/src/app/DesktopObservability.test.ts`（2）
+   - `apps/mobile/src/features/observability/tracing.test.ts`（1）
+   - 这些测试断言“遥测开关打开并正常外发 OTLP/日志”，在 zero-telemetry 下必然失败；不改写/不删除以零侵入上游测试。
+2. **`vp run i18n:check` 中的 `apps/mobile`**：
+   - `ConnectionTracesSwitch.tsx` 直接返回 `null` 后移除了 `gt\`Send connection traces\``，而 `apps/mobile/src/i18n/translations/*.json`（11 个译文文件）未同步重新生成，仍保留该静态 key。不主动改这 11 个高频变动的翻译目录以避免 rebase 冲突。
+3. **`vp knip` / `vp run knip:check`**：
+   - `apps/e2ee-relay` 独立 worker 入口文件及 `@t3tools/shared` devDependency 未被 workspace 主配置索引，以及部分因停用遥测而失去调用方的上游导出（如 `apps/server/src/config.ts` 的 `otlpResource`、`apps/server/src/auth/http.ts` 的 `failEnvironmentScopeRequired`、`apps/web/src/observability/clientTracer.ts` 的 `hasDelegate`、`packages/shared/src/otelEnvironment.ts` 的 `isDoNotTrackSet` 与 `e2ee` 导出）会被 `knip` 报为未使用。保留上游导出不删以免上游后续改动冲突。
+
+**必须持续保持全绿的检查**：`pnpm run verify:no-telemetry`、`pnpm run typecheck`、`vp lint`、`vp fmt --check`、`vp run check:changed` 中的 `unused patches` / `graphql` / `react compiler`、`apps/web` 与 `apps/desktop` 的 `gt generate --check`、以及 `infra/relay` 与其余非遥测单元测试。
