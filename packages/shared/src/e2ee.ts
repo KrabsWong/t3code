@@ -94,8 +94,6 @@ export type E2eeTunnelFrame =
   | { readonly kind: "ping"; readonly ts: number }
   | { readonly kind: "pong"; readonly ts: number };
 
-// --- Byte & Base64 helpers ---
-
 function concatBytes(...chunks: ReadonlyArray<Uint8Array>): Uint8Array {
   let total = 0;
   for (const chunk of chunks) total += chunk.length;
@@ -162,8 +160,6 @@ export function decodeBase64Url(value: string): Uint8Array {
   const padLen = (4 - (base64.length % 4)) % 4;
   return decodeBase64(`${base64}${"=".repeat(padLen)}`);
 }
-
-// --- RFC 8439 ChaCha20-Poly1305 AEAD (pure JS, Node + Browser + Hermes compatible) ---
 
 function rotl32(v: number, n: number): number {
   return ((v << n) | (v >>> (32 - n))) >>> 0;
@@ -349,8 +345,6 @@ export function decryptChaCha20Poly1305(
   return chacha20Xor(key, 1, nonce, ciphertext);
 }
 
-// --- Identity & Endpoint URL ---
-
 export function deriveTunnelId(hostPublicKey: Uint8Array): string {
   const digest = sha256(concatBytes(TUNNEL_ID_DOMAIN, hostPublicKey));
   return encodeBase64Url(digest.subarray(0, 16));
@@ -422,8 +416,7 @@ export function parseE2eeEndpointUrl(rawUrl: string): E2eeEndpoint | null {
     return null;
   }
 
-  const wsProtocol =
-    parsed.protocol === "http:" || parsed.protocol === "ws:" ? "ws:" : "wss:";
+  const wsProtocol = parsed.protocol === "http:" || parsed.protocol === "ws:" ? "ws:" : "wss:";
   const httpProtocol = wsProtocol === "ws:" ? "http:" : "https:";
   const innerPathname = slashIdx === -1 ? "/" : rest.slice(slashIdx) || "/";
   const innerPath = `${innerPathname}${parsed.search}`;
@@ -441,8 +434,6 @@ export function parseE2eeEndpointUrl(rawUrl: string): E2eeEndpoint | null {
 export function isE2eeEndpointUrl(rawUrl: string): boolean {
   return parseE2eeEndpointUrl(rawUrl) !== null;
 }
-
-// --- 1-RTT Authenticated + Forward-Secret Handshake ---
 
 function deriveSessionKeys(input: {
   readonly tunnelId: string;
@@ -576,10 +567,7 @@ export function completeServerHello(input: {
     input.pending.clientEphemeralPriv,
     input.pending.hostPublicKey,
   );
-  const ephemeralDh = x25519.getSharedSecret(
-    input.pending.clientEphemeralPriv,
-    serverEphemeralPub,
-  );
+  const ephemeralDh = x25519.getSharedSecret(input.pending.clientEphemeralPriv, serverEphemeralPub);
 
   const { clientToServerKey, serverToClientKey, confirmTag } = deriveSessionKeys({
     tunnelId: input.pending.tunnelId,
@@ -593,15 +581,11 @@ export function completeServerHello(input: {
   });
 
   if (!constantTimeEqual(receivedTag, confirmTag)) {
-    throw new Error(
-      "E2EE server authentication failed: host key mismatch or tampered handshake.",
-    );
+    throw new Error("E2EE server authentication failed: host key mismatch or tampered handshake.");
   }
 
   return new E2eeCipherState(clientToServerKey, serverToClientKey, input.pending.tunnelId);
 }
-
-// --- Directional Stateful Frame Cipher (monotonic anti-replay counter) ---
 
 function makeSequenceNonce(seq: number): Uint8Array {
   const nonce = new Uint8Array(12);
@@ -638,9 +622,7 @@ export class E2eeCipherState {
 
   decryptFrame(wire: E2eeCipherFrame): E2eeTunnelFrame {
     if (wire.seq !== this.recvSeq) {
-      throw new Error(
-        `E2EE sequence mismatch: expected ${this.recvSeq}, received ${wire.seq}.`,
-      );
+      throw new Error(`E2EE sequence mismatch: expected ${this.recvSeq}, received ${wire.seq}.`);
     }
     const nonce = makeSequenceNonce(wire.seq);
     const aad = concatBytes(this.aadPrefix, nonce);

@@ -416,9 +416,7 @@ export const make = Effect.fn("RpcSessionFactory.make")(function* (
       const socket =
         createE2eeWebSocket(
           url,
-          typeof options === "string" || Array.isArray(options)
-            ? options
-            : options?.protocols,
+          typeof options === "string" || Array.isArray(options) ? options : options?.protocols,
         ) ?? webSocketConstructor(url, options);
       socket.addEventListener("message", () => {
         inboundFrames += 1;

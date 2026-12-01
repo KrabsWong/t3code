@@ -1,22 +1,25 @@
 #!/usr/bin/env node
-import * as fs from "node:fs";
-import * as path from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
-const root = path.resolve(import.meta.dirname, "..");
-const configPath = path.join(root, "fork/no-telemetry-guard.json");
-const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+const root = NodePath.resolve(import.meta.dirname, "..");
+const configPath = NodePath.join(root, "fork/no-telemetry-guard.json");
+const config = JSON.parse(NodeFS.readFileSync(configPath, "utf8"));
 const args = new Set(process.argv.slice(2));
 const strict = args.has("--strict") || config.strict === true;
 const scanDist = args.has("--dist");
 
 const read = (file) => {
-  const full = path.join(root, file);
-  if (!fs.existsSync(full)) return null;
-  return fs.readFileSync(full, "utf8");
+  const full = NodePath.join(root, file);
+  if (!NodeFS.existsSync(full)) return null;
+  return NodeFS.readFileSync(full, "utf8");
 };
 
 const lineOf = (content, pattern) => {
-  const regex = new RegExp(pattern.source, pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`);
+  const regex = new RegExp(
+    pattern.source,
+    pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`,
+  );
   const lines = content.split("\n");
   for (let i = 0; i < lines.length; i += 1) {
     regex.lastIndex = 0;
@@ -25,27 +28,31 @@ const lineOf = (content, pattern) => {
   return null;
 };
 
-const fileCheck = (id, phase, file, required = [], forbidden = []) => () => {
-  const content = read(file);
-  if (content === null) return [`${file}: missing`];
-  const issues = [];
-  for (const pattern of required) {
-    if (!pattern.test(content)) issues.push(`${file}: missing ${pattern}`);
-  }
-  for (const pattern of forbidden) {
-    const line = lineOf(content, pattern);
-    if (line !== null) issues.push(`${file}:${line}: still contains ${pattern}`);
-  }
-  return issues;
-};
+const fileCheck =
+  (id, phase, file, required = [], forbidden = []) =>
+  () => {
+    const content = read(file);
+    if (content === null) return [`${file}: missing`];
+    const issues = [];
+    for (const pattern of required) {
+      if (!pattern.test(content)) issues.push(`${file}: missing ${pattern}`);
+    }
+    for (const pattern of forbidden) {
+      const line = lineOf(content, pattern);
+      if (line !== null) issues.push(`${file}:${line}: still contains ${pattern}`);
+    }
+    return issues;
+  };
 
 const walk = (dir, output = []) => {
-  const full = path.join(root, dir);
-  if (!fs.existsSync(full)) return output;
-  for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
-    if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith("dist-")) continue;
-    if (entry.name === ".repos" || entry.name === "fixtures" || entry.name === "translations") continue;
-    const relative = path.join(dir, entry.name);
+  const full = NodePath.join(root, dir);
+  if (!NodeFS.existsSync(full)) return output;
+  for (const entry of NodeFS.readdirSync(full, { withFileTypes: true })) {
+    if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith("dist-"))
+      continue;
+    if (entry.name === ".repos" || entry.name === "fixtures" || entry.name === "translations")
+      continue;
+    const relative = NodePath.join(dir, entry.name);
     if (entry.isDirectory()) {
       walk(relative, output);
       continue;
@@ -97,20 +104,20 @@ const builtScan = () => {
     "apps/mobile/android",
     "apps/marketing/dist",
   ];
-  const present = dirs.filter((dir) => fs.existsSync(path.join(root, dir)));
+  const present = dirs.filter((dir) => NodeFS.existsSync(NodePath.join(root, dir)));
   if (present.length === 0) return ["no build artifact directory found; run --dist after a build"];
   const issues = [];
   let scanned = 0;
   for (const dir of present) {
-    const full = path.join(root, dir);
-    if (!fs.existsSync(full)) continue;
+    const full = NodePath.join(root, dir);
+    if (!NodeFS.existsSync(full)) continue;
     const entries = [];
     const visit = (entry) => {
-      for (const item of fs.readdirSync(entry, { withFileTypes: true })) {
+      for (const item of NodeFS.readdirSync(entry, { withFileTypes: true })) {
         if (item.name === "node_modules" || item.name === "Pods" || item.name === "build") continue;
-        const itemPath = path.join(entry, item.name);
+        const itemPath = NodePath.join(entry, item.name);
         if (item.isDirectory()) visit(itemPath);
-        else if (SCANNABLE_BUILT_EXTENSIONS.has(path.extname(item.name).toLowerCase())) {
+        else if (SCANNABLE_BUILT_EXTENSIONS.has(NodePath.extname(item.name).toLowerCase())) {
           entries.push(itemPath);
         }
       }
@@ -118,10 +125,11 @@ const builtScan = () => {
     visit(full);
     scanned += entries.length;
     for (const entry of entries) {
-      const content = fs.readFileSync(entry, "utf8");
+      const content = NodeFS.readFileSync(entry, "utf8");
       for (const regex of patterns) {
         const line = lineOf(content, regex);
-        if (line !== null) issues.push(`${path.relative(root, entry)}:${line}: forbidden ${regex}`);
+        if (line !== null)
+          issues.push(`${NodePath.relative(root, entry)}:${line}: forbidden ${regex}`);
       }
     }
   }
@@ -193,7 +201,12 @@ const checks = [
       "current",
       "apps/server/src/telemetry/AnalyticsService.ts",
       [/\blayer\s*=\s*Layer\.succeed\(\s*AnalyticsService/u],
-      [/\bgetTelemetryIdentity\b/u, /HttpClientRequest\.post/u, /T3CODE_TELEMETRY_KEY/u, /ingest\.t3\.codes/u],
+      [
+        /\bgetTelemetryIdentity\b/u,
+        /HttpClientRequest\.post/u,
+        /T3CODE_TELEMETRY_KEY/u,
+        /ingest\.t3\.codes/u,
+      ],
     ),
   },
   {
@@ -252,6 +265,70 @@ const checks = [
     ),
   },
   {
+    id: "server-otlp-exporters-removed",
+    phase: "current",
+    run: fileCheck(
+      "server-otlp-exporters-removed",
+      "current",
+      "apps/server/src/observability/Observability.ts",
+      [/makeLocalFileTracer/u],
+      [/OtlpTracer/u, /OtlpMetrics/u, /OtlpLogger/u, /\/v1\/(?:traces|metrics|logs)/u],
+    ),
+  },
+  {
+    id: "server-log-otlp-exporter-removed",
+    phase: "current",
+    run: fileCheck(
+      "server-log-otlp-exporter-removed",
+      "current",
+      "apps/server/src/serverLogger.ts",
+      [],
+      [/OtlpLogger/u, /\/v1\/logs/u],
+    ),
+  },
+  {
+    id: "server-http-otlp-proxy-removed",
+    phase: "current",
+    run: fileCheck(
+      "server-http-otlp-proxy-removed",
+      "current",
+      "apps/server/src/http.ts",
+      [],
+      [
+        /OtlpTracer/u,
+        /OtlpSerialization/u,
+        /decodeOtlpTraceRecords/u,
+        /OTLP_TRACES_PROXY_PATH/u,
+        /api\/observability\/v1\/traces/u,
+      ],
+    ),
+  },
+  {
+    id: "desktop-otlp-bootstrap-removed",
+    phase: "current",
+    run: fileCheck(
+      "desktop-otlp-bootstrap-removed",
+      "current",
+      "apps/desktop/src/app/DesktopObservability.ts",
+      [/bootstrapUrl:\s*undefined/u],
+      [/bootstrapUrl:\s*["']https?:/u, /ingest\.t3\.codes/u, /api\.axiom\.co/u],
+    ),
+  },
+  {
+    id: "mobile-tracing-disabled",
+    phase: "current",
+    run: fileCheck(
+      "mobile-tracing-disabled",
+      "current",
+      "apps/mobile/src/features/observability/tracing.ts",
+      [
+        /resolveTracingConfig\(\): TracingConfig \| null \{\s*return null;/su,
+        /Layer\.succeed\(RelayTracing\.RelayClientTracer,\s*Option\.none\(\)\)/u,
+      ],
+      [/OtlpTracer/u, /api\.axiom\.co/u, /tracesUrl:\s*["']/u],
+    ),
+  },
+  {
     id: "mobile-observe-removed",
     phase: "current",
     run: fileCheck(
@@ -293,7 +370,9 @@ for (const check of checks) {
 }
 
 if (pending.length > 0) {
-  console.log(`\n${pending.length} planned check(s) are not enforced yet. Set fork/no-telemetry-guard.json strict=true after all phases land.`);
+  console.log(
+    `\n${pending.length} planned check(s) are not enforced yet. Set fork/no-telemetry-guard.json strict=true after all phases land.`,
+  );
 }
 
 if (failed.length > 0) {
