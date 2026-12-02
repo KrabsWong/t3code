@@ -1,18 +1,18 @@
 #!/usr/bin/env node
-import * as fs from "node:fs";
-import * as path from "node:path";
+import * as NodeFS from "node:fs";
+import * as NodePath from "node:path";
 
-const root = path.resolve(import.meta.dirname, "..");
-const configPath = path.join(root, "fork/no-telemetry-guard.json");
-const config = JSON.parse(fs.readFileSync(configPath, "utf8"));
+const root = NodePath.resolve(import.meta.dirname, "..");
+const configPath = NodePath.join(root, "fork/no-telemetry-guard.json");
+const config = JSON.parse(NodeFS.readFileSync(configPath, "utf8"));
 const args = new Set(process.argv.slice(2));
 const strict = args.has("--strict") || config.strict === true;
 const scanDist = args.has("--dist");
 
 const read = (file) => {
-  const full = path.join(root, file);
-  if (!fs.existsSync(full)) return null;
-  return fs.readFileSync(full, "utf8");
+  const full = NodePath.join(root, file);
+  if (!NodeFS.existsSync(full)) return null;
+  return NodeFS.readFileSync(full, "utf8");
 };
 
 const lineOf = (content, pattern) => {
@@ -45,14 +45,14 @@ const fileCheck =
   };
 
 const walk = (dir, output = []) => {
-  const full = path.join(root, dir);
-  if (!fs.existsSync(full)) return output;
-  for (const entry of fs.readdirSync(full, { withFileTypes: true })) {
+  const full = NodePath.join(root, dir);
+  if (!NodeFS.existsSync(full)) return output;
+  for (const entry of NodeFS.readdirSync(full, { withFileTypes: true })) {
     if (entry.name === "node_modules" || entry.name === "dist" || entry.name.startsWith("dist-"))
       continue;
     if (entry.name === ".repos" || entry.name === "fixtures" || entry.name === "translations")
       continue;
-    const relative = path.join(dir, entry.name);
+    const relative = NodePath.join(dir, entry.name);
     if (entry.isDirectory()) {
       walk(relative, output);
       continue;
@@ -104,20 +104,20 @@ const builtScan = () => {
     "apps/mobile/android",
     "apps/marketing/dist",
   ];
-  const present = dirs.filter((dir) => fs.existsSync(path.join(root, dir)));
+  const present = dirs.filter((dir) => NodeFS.existsSync(NodePath.join(root, dir)));
   if (present.length === 0) return ["no build artifact directory found; run --dist after a build"];
   const issues = [];
   let scanned = 0;
   for (const dir of present) {
-    const full = path.join(root, dir);
-    if (!fs.existsSync(full)) continue;
+    const full = NodePath.join(root, dir);
+    if (!NodeFS.existsSync(full)) continue;
     const entries = [];
     const visit = (entry) => {
-      for (const item of fs.readdirSync(entry, { withFileTypes: true })) {
+      for (const item of NodeFS.readdirSync(entry, { withFileTypes: true })) {
         if (item.name === "node_modules" || item.name === "Pods" || item.name === "build") continue;
-        const itemPath = path.join(entry, item.name);
+        const itemPath = NodePath.join(entry, item.name);
         if (item.isDirectory()) visit(itemPath);
-        else if (SCANNABLE_BUILT_EXTENSIONS.has(path.extname(item.name).toLowerCase())) {
+        else if (SCANNABLE_BUILT_EXTENSIONS.has(NodePath.extname(item.name).toLowerCase())) {
           entries.push(itemPath);
         }
       }
@@ -125,10 +125,11 @@ const builtScan = () => {
     visit(full);
     scanned += entries.length;
     for (const entry of entries) {
-      const content = fs.readFileSync(entry, "utf8");
+      const content = NodeFS.readFileSync(entry, "utf8");
       for (const regex of patterns) {
         const line = lineOf(content, regex);
-        if (line !== null) issues.push(`${path.relative(root, entry)}:${line}: forbidden ${regex}`);
+        if (line !== null)
+          issues.push(`${NodePath.relative(root, entry)}:${line}: forbidden ${regex}`);
       }
     }
   }

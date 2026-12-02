@@ -1544,7 +1544,9 @@ export const make = Effect.gen(function* () {
       Effect.map((issued) => {
         const url = new URL(baseUrl);
         const e2ee = parseE2eeEndpointUrl(baseUrl);
-        url.pathname = e2ee ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}` : "/pair";
+        url.pathname = e2ee
+          ? `/__t3_e2ee/${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}`
+          : "/pair";
         url.searchParams.delete("token");
         url.hash = new URLSearchParams([["token", issued.credential]]).toString();
         return url.toString();
