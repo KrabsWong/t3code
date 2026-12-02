@@ -1,4 +1,5 @@
 // @effect-diagnostics globalTimers:off - Promise-based fetch/WebSocket transport adapter runs outside Effect fibers.
+// @effect-diagnostics globalDate:off - Relay heartbeat timestamps run outside Effect fibers.
 import {
   completeServerHello,
   createClientHello,
@@ -425,7 +426,11 @@ export class E2eeClientTunnel {
     });
   }
 
-  openWebSocket(fullUrl: string, innerPath: string, protocols?: string | ReadonlyArray<string>): WebSocket {
+  openWebSocket(
+    fullUrl: string,
+    innerPath: string,
+    protocols?: string | ReadonlyArray<string>,
+  ): WebSocket {
     const streamId = this.nextStreamId++;
     const vs = new E2eeVirtualWebSocket(
       fullUrl,
@@ -495,11 +500,7 @@ export function wrapE2eeFetch(
 ): typeof globalThis.fetch {
   return (async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const rawUrl =
-      typeof input === "string"
-        ? input
-        : input instanceof URL
-          ? input.toString()
-          : input.url;
+      typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const endpoint = parseE2eeEndpointUrl(rawUrl);
     if (!endpoint) {
       return fallbackFetch(input, init);

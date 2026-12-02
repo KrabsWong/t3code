@@ -1,6 +1,7 @@
 // @effect-diagnostics nodeBuiltinImport:off - Standalone E2EE tunnel client using Node FS/WebSocket.
 // @effect-diagnostics globalTimers:off - Reconnect backoff timer runs outside Effect fibers.
 // @effect-diagnostics globalFetch:off - Loopback HTTP bridge runs outside Effect fibers.
+// @effect-diagnostics globalDate:off - Heartbeat timestamps run outside Effect fibers.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import {
@@ -122,8 +123,7 @@ export function loadOrCreateE2eeIdentity(stateDir: string): E2eeIdentity {
 
 function toRelayHostWsUrl(relayUrl: string, tunnelId: string, relayAuthToken?: string): string {
   const parsed = new URL(relayUrl);
-  const wsProtocol =
-    parsed.protocol === "http:" || parsed.protocol === "ws:" ? "ws:" : "wss:";
+  const wsProtocol = parsed.protocol === "http:" || parsed.protocol === "ws:" ? "ws:" : "wss:";
   const url = new URL(`${wsProtocol}//${parsed.host}/host`);
   url.searchParams.set("tunnelId", tunnelId);
   if (relayAuthToken) {
@@ -201,8 +201,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     }
 
     try {
-      const body =
-        frame.bodyBase64 !== undefined ? decodeBase64(frame.bodyBase64) : undefined;
+      const body = frame.bodyBase64 !== undefined ? decodeBase64(frame.bodyBase64) : undefined;
       const response = await fetch(targetUrl, {
         method: frame.method,
         headers,
@@ -358,6 +357,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
       if (currentWs === ws) {
         currentWs = null;
       }
+      // eslint-disable-next-line unicorn/no-useless-spread -- cleanupSession deletes from the map.
       for (const sessionId of [...sessions.keys()]) {
         cleanupSession(sessionId);
       }
@@ -494,6 +494,7 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
       }
+      // eslint-disable-next-line unicorn/no-useless-spread -- cleanupSession deletes from the map.
       for (const sessionId of [...sessions.keys()]) {
         cleanupSession(sessionId);
       }
