@@ -1,6 +1,7 @@
 import type { BrowserSearchEngine } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
 
+import { parseE2eeEndpointUrl, resolveE2eeRelativeUrl } from "./e2ee.ts";
 import { isLocalLoopbackHost, isWildcardHost, normalizeHostname } from "./hostClassification.ts";
 
 const TAB_ID_PREFIX = "tab_";
@@ -11,16 +12,27 @@ export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): 
   try {
     const url = new URL(rawUrl);
     const baseUrl = new URL(httpBaseUrl);
+    const rawE2ee = parseE2eeEndpointUrl(rawUrl);
+    const baseE2ee = parseE2eeEndpointUrl(httpBaseUrl);
+    const effectiveUrl = rawE2ee ? new URL(`${rawE2ee.innerPath}${url.hash}`, url.origin) : url;
     if (
       (url.protocol !== "http:" && url.protocol !== "https:") ||
-      !url.pathname.startsWith("/api/assets/") ||
-      !/\.pdf$/i.test(url.pathname)
+      !effectiveUrl.pathname.startsWith("/api/assets/") ||
+      !/\.pdf$/i.test(effectiveUrl.pathname)
     ) {
       return null;
     }
     // Any site can serve a page at this path; one the client embedded would run in the user's
     // own browser instead of the preview's. Only this environment's assets are loaded here.
-    if (
+    if (rawE2ee) {
+      if (
+        !baseE2ee ||
+        rawE2ee.relayOrigin !== baseE2ee.relayOrigin ||
+        rawE2ee.hostPublicKeyBase64Url !== baseE2ee.hostPublicKeyBase64Url
+      ) {
+        return null;
+      }
+    } else if (
       url.origin !== baseUrl.origin &&
       !isLocalLoopbackHost(url.hostname) &&
       url.hostname !== "0.0.0.0"
@@ -29,7 +41,10 @@ export function previewPdfAssetUrl(rawUrl: string, httpBaseUrl: string | null): 
     }
     // The browser may run on the host's loopback address. Fetch signed bytes
     // through this client's environment connection, including remote routes.
-    return new URL(`${url.pathname}${url.search}${url.hash}`, baseUrl).href;
+    return resolveE2eeRelativeUrl(
+      baseUrl.href,
+      `${effectiveUrl.pathname}${effectiveUrl.search}${effectiveUrl.hash}`,
+    );
   } catch {
     return null;
   }

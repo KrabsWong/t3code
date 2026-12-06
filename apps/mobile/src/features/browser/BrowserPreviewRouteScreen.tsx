@@ -15,6 +15,7 @@ import { Menu } from "../../components/ui/Menu";
 import { useContentTopInset } from "../../components/ui/useBarInset";
 import { m } from "../../i18n/messages";
 import { useAppForeground } from "../../lib/appState";
+import { useMobileLoopbackHttpBaseUrl } from "../../lib/e2eeLoopbackProxy";
 
 import { useThreadServerBrowserTabs } from "../../state/preview";
 import { usePreparedConnection } from "../../state/session";
@@ -86,7 +87,9 @@ function BrowserPreviewScreen({
   const resolveMessage = useMessages();
   const { themeVariables } = useAppearancePreferences();
   const prepared = usePreparedConnection(environmentId);
-  const httpBaseUrl = Option.isSome(prepared) ? prepared.value.httpBaseUrl : null;
+  const httpBaseUrl = useMobileLoopbackHttpBaseUrl(
+    Option.isSome(prepared) ? prepared.value.httpBaseUrl : null,
+  );
   const focused = useIsFocused();
   const foreground = useAppForeground();
   const [selectedTabId, setSelectedTabId] = useState(initialTabId);

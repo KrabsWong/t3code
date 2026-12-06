@@ -11,6 +11,7 @@ import { m } from "../../i18n/messages";
 import { useEffect, useRef } from "react";
 import { AccessibilityInfo, Platform, ToastAndroid } from "react-native";
 
+import { ensureE2eeLoopbackBaseUrl } from "../../lib/e2eeLoopbackProxy";
 import {
   downloadAndShareAttachment,
   downloadAttachmentForPreview,
@@ -52,8 +53,11 @@ export function useFileChipShare(
         { signal: request.signal },
       );
       if (request.signal.aborted) return;
+      const resolvedBaseUrl = await ensureE2eeLoopbackBaseUrl(httpBaseUrl);
       const url =
-        result._tag === "Success" ? resolveAssetUrl(httpBaseUrl, result.value.relativeUrl) : null;
+        result._tag === "Success"
+          ? resolveAssetUrl(resolvedBaseUrl, result.value.relativeUrl)
+          : null;
       if (url === null) throw new Error(gt`The file could not be loaded. Reconnect and try again.`);
       if (mode === "save-to-library") {
         const file = await downloadAttachmentForPreview({

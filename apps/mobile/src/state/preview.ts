@@ -15,6 +15,7 @@ import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { useMobileLoopbackHttpBaseUrl } from "../lib/e2eeLoopbackProxy";
 import { appAtomRegistry } from "./atom-registry";
 import { useEnvironmentQuery } from "./query";
 import { environmentSession, usePreparedConnection } from "./session";
@@ -221,7 +222,17 @@ function retryPreviewStreamAccess(environmentId: EnvironmentId, delayMs: number)
 export function usePreviewStreamAccess(environmentId: EnvironmentId) {
   const prepared = usePreparedConnection(environmentId);
   const query = useEnvironmentQuery(previewStreamAccessAtom(environmentId));
-  const access = query.data && query.error === null && Option.isSome(prepared) ? query.data : null;
+  const rawAccess =
+    query.data && query.error === null && Option.isSome(prepared) ? query.data : null;
+  const loopbackHttpBase = useMobileLoopbackHttpBaseUrl(rawAccess?.httpBase ?? null);
+  const access =
+    rawAccess !== null && loopbackHttpBase !== null
+      ? {
+          ...rawAccess,
+          httpBase: loopbackHttpBase,
+          wsBase: loopbackHttpBase.replace(/^http/i, "ws"),
+        }
+      : null;
   return {
     access,
     error: query.error,

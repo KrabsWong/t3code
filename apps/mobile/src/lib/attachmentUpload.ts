@@ -24,6 +24,7 @@ import { appAtomRegistry } from "../state/atom-registry";
 import { assetEnvironment } from "../state/assets";
 import { attachmentEnvironment } from "../state/attachments";
 import { environmentSession, readEnvironmentScope } from "../state/session";
+import { ensureE2eeLoopbackBaseUrl, resolveMobileHttpBaseUrlSync } from "./e2eeLoopbackProxy";
 import { resolveOwnedComposerAttachmentFileUri } from "./composerAttachmentFiles";
 import { retainComposerAttachmentFileForPreview } from "./composerAttachmentPreviewRetention";
 import {
@@ -320,13 +321,13 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
     try: () => requireUploadAccess(environmentId),
     catch: attachmentUploadError,
   });
-  if (
-    Option.isNone(
-      appAtomRegistry.get(environmentSession.preparedConnectionValueAtom(environmentId)),
-    )
-  ) {
+  const initialConnection = appAtomRegistry.get(
+    environmentSession.preparedConnectionValueAtom(environmentId),
+  );
+  if (Option.isNone(initialConnection)) {
     return yield* attachmentUploadError(new Error(m(msg("The environment is not connected."))));
   }
+  yield* Effect.promise(() => ensureE2eeLoopbackBaseUrl(initialConnection.value.httpBaseUrl));
   const checkHttpOrigin = () => {
     void runAtomCommand(appAtomRegistry, attachmentEnvironment.checkHttpOrigin, environmentId, {
       reportFailure: false,
@@ -345,9 +346,9 @@ export const uploadComposerAttachment = Effect.fn("uploadComposerAttachment")(fu
       const connection = appAtomRegistry.get(
         environmentSession.preparedConnectionValueAtom(environmentId),
       );
-      return Option.isNone(connection)
-        ? null
-        : resolveAssetUrl(connection.value.httpBaseUrl, relativeUrl);
+      if (Option.isNone(connection)) return null;
+      const baseUrl = resolveMobileHttpBaseUrlSync(connection.value.httpBaseUrl);
+      return baseUrl === null ? null : resolveAssetUrl(baseUrl, relativeUrl);
     },
     transport: (url) =>
       Effect.tryPromise({

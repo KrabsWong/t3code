@@ -22,6 +22,8 @@ import {
   readHtmlRenderKeyDown,
   readHtmlRenderLinkRequest,
 } from "@t3tools/shared/htmlRender";
+import { wrapE2eeFetch } from "@t3tools/client-runtime/e2ee";
+import { isE2eeEndpointUrl } from "@t3tools/shared/e2ee";
 import {
   isMacPlatform,
   matchesKeybindingShortcut,
@@ -305,6 +307,8 @@ function FileDocument(props: {
   );
 }
 
+const e2eeWebFetch = wrapE2eeFetch(globalThis.fetch);
+
 /** Keep the initial URL while mounted; re-signing must not reload the page. */
 export function HtmlRenderDocument(props: {
   readonly src: string;
@@ -322,10 +326,39 @@ export function HtmlRenderDocument(props: {
   const theme = useHtmlRenderTheme();
   const internalFrameRef = useRef<HTMLIFrameElement>(null);
   const frameRef = props.frameRef ?? internalFrameRef;
-  const [src] = useState(
-    () =>
-      `${props.src.split("#", 1)[0]}${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`,
-  );
+  const fragment = `${htmlRenderThemeFragment(theme)}${props.containScroll ? HTML_RENDER_CONTAIN_SCROLL_FRAGMENT : ""}`;
+  const isE2ee = isE2eeEndpointUrl(props.src);
+  const [initialFragment] = useState(fragment);
+  const [blobSrc, setBlobSrc] = useState<{
+    readonly sourceUrl: string;
+    readonly objectUrl: string;
+  } | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads E2EE-tunneled HTML via wrapE2eeFetch into a sandboxed blob URL
+  useEffect(() => {
+    if (!isE2ee) return;
+    const controller = new AbortController();
+    let objectUrl: string | null = null;
+    void e2eeWebFetch(props.src.split("#", 1)[0]!, { signal: controller.signal })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        if (controller.signal.aborted) return;
+        objectUrl = URL.createObjectURL(new Blob([blob], { type: "text/html; charset=utf-8" }));
+        setBlobSrc({ sourceUrl: props.src, objectUrl });
+      })
+      .catch(() => {
+        // Leave src undefined when E2EE fetch fails or aborts.
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl);
+    };
+  }, [isE2ee, props.src]);
+  const src = isE2ee
+    ? blobSrc?.sourceUrl === props.src
+      ? `${blobSrc.objectUrl}${initialFragment}`
+      : undefined
+    : `${props.src.split("#", 1)[0]}${initialFragment}`;
   const [loaded, setLoaded] = useState(false);
   const [expandedImage, setExpandedImage] = useState<ExpandedImagePreview | null>(null);
   const postTheme = () => {
@@ -467,33 +500,37 @@ export function HtmlRenderDocument(props: {
   }, [frameRef]);
   return (
     <>
-      <iframe
-        ref={frameRef}
-        src={src}
-        title={props.title}
-        // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
-        sandbox="allow-scripts allow-forms"
-        // Lets a page's video or image viewer take the screen.
-        allow="fullscreen"
-        loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
-        onLoad={(event) => {
-          setLoaded(true);
-          const frame = event.currentTarget;
-          // A navigation can leave the frame element focused while keys still go to the old document.
-          if (
-            props.onUnhandledEscape !== undefined &&
-            frame.ownerDocument.activeElement === frame
-          ) {
-            frame.contentWindow?.focus();
-          }
-          // Covers a theme change that landed while the page was loading.
-          postTheme();
-          postShortcuts();
-        }}
-        // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
-        className={cn("border-0 scheme-light", props.className)}
-        style={loaded ? { colorScheme: theme.appearance } : undefined}
-      />
+      {src !== undefined ? (
+        <iframe
+          ref={frameRef}
+          src={src}
+          title={props.title}
+          // Never allow-same-origin: the opaque origin keeps the page out of the app's session.
+          sandbox="allow-scripts allow-forms"
+          // Lets a page's video or image viewer take the screen.
+          allow="fullscreen"
+          loading={props.onUnhandledEscape === undefined ? "lazy" : "eager"}
+          onLoad={(event) => {
+            setLoaded(true);
+            const frame = event.currentTarget;
+            // A navigation can leave the frame element focused while keys still go to the old document.
+            if (
+              props.onUnhandledEscape !== undefined &&
+              frame.ownerDocument.activeElement === frame
+            ) {
+              frame.contentWindow?.focus();
+            }
+            // Covers a theme change that landed while the page was loading.
+            postTheme();
+            postShortcuts();
+          }}
+          // Match the blank document's scheme to avoid dark-mode white flashes, then follow the app after load.
+          className={cn("border-0 scheme-light", props.className)}
+          style={loaded ? { colorScheme: theme.appearance } : undefined}
+        />
+      ) : (
+        <div className={props.className} />
+      )}
       {expandedImage !== null ? (
         <ExpandedImageDialog preview={expandedImage} onClose={() => setExpandedImage(null)} />
       ) : null}

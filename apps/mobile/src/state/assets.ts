@@ -15,11 +15,18 @@ import { m } from "../i18n/messages";
 import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { Atom, AsyncResult } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
+import {
+  ensureE2eeLoopbackBaseUrl,
+  resolveMobileHttpBaseUrlSync,
+  subscribeE2eeLoopbackProxy,
+  useMobileLoopbackHttpBaseUrl,
+} from "../lib/e2eeLoopbackProxy";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
 import { type AssetUrlState, deriveAssetUrlState } from "./asset-url-state";
 import { appAtomRegistry } from "./atom-registry";
@@ -31,12 +38,33 @@ import { useAtomQueryRunner } from "./use-atom-query-runner";
 
 export type { AssetUrlFailureReason, AssetUrlState } from "./asset-url-state";
 
+const loopbackProxyGenerationAtom = Atom.make((get) => {
+  let version = 0;
+  const unsubscribe = subscribeE2eeLoopbackProxy(() => {
+    version += 1;
+    get.setSelf(version);
+  });
+  get.addFinalizer(unsubscribe);
+  return version;
+}).pipe(Atom.withLabel("mobile-e2ee-loopback-generation"));
+
+const mobileFaviconConnectionAtom = Atom.family((environmentId: EnvironmentId) =>
+  Atom.make((get) => {
+    get(loopbackProxyGenerationAtom);
+    const connection = get(environmentSession.preparedConnectionValueAtom(environmentId));
+    if (Option.isNone(connection)) return connection;
+    const resolvedBaseUrl = resolveMobileHttpBaseUrlSync(connection.value.httpBaseUrl);
+    if (resolvedBaseUrl === null) return Option.none<{ readonly httpBaseUrl: string }>();
+    return Option.some({ ...connection.value, httpBaseUrl: resolvedBaseUrl });
+  }).pipe(Atom.setIdleTTL(60_000)),
+);
+
 export const assetEnvironment = createAssetEnvironmentAtoms(connectionAtomRuntime);
 
 export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({
   imageCache: projectFaviconDatabaseCache,
   createUrl: assetEnvironment.createUrl,
-  preparedConnection: environmentSession.preparedConnectionValueAtom,
+  preparedConnection: mobileFaviconConnectionAtom,
   projectClones: environmentProjectCloneListAtom,
 });
 
@@ -67,6 +95,9 @@ export function useAssetUrlState(
   );
   const blocked = blockedAssetUrlState(resource, fileAccess);
   const preparedConnection = usePreparedConnection(environmentId);
+  const resolvedHttpBaseUrl = useMobileLoopbackHttpBaseUrl(
+    preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null,
+  );
   const connectionPhase = fileEnvironment.presentation?.connection.phase ?? "available";
   const result = useAtomValue(
     blocked !== null || environmentId === null || resource === null
@@ -75,12 +106,7 @@ export function useAssetUrlState(
         ? assetEnvironment.createUrl({ environmentId, input: { resource } })
         : revisionedAssetUrl({ environmentId, input: { resource }, revision }),
   );
-  const shared =
-    blocked ??
-    assetUrlStateFromResult(
-      result,
-      preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null,
-    );
+  const shared = blocked ?? assetUrlStateFromResult(result, resolvedHttpBaseUrl);
   return deriveAssetUrlState({
     connectionPhase,
     shared: shared._tag === "Failure" && result.waiting ? { _tag: "Loading" } : shared,
@@ -110,13 +136,14 @@ export function useRefreshAssetUrlSuccess(
   resource: AssetResource | null,
 ) {
   const connection = usePreparedConnection(environmentId);
-  const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
+  const rawHttpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
   const createUrl = useAtomQueryRunner(assetEnvironment.createUrl, {
     refresh: true,
     reportFailure: false,
   });
   return async () => {
-    if (environmentId === null || resource === null || httpBaseUrl === null) return null;
+    if (environmentId === null || resource === null || rawHttpBaseUrl === null) return null;
+    const httpBaseUrl = await ensureE2eeLoopbackBaseUrl(rawHttpBaseUrl);
     const state = assetUrlStateFromResult(
       await createUrl({ environmentId, input: { resource } }),
       httpBaseUrl,
@@ -147,7 +174,8 @@ export async function refreshAssetUrl(
   // A route can change while the query runs; resolve against the connection now current.
   const connection = appAtomRegistry.get(connectionAtom);
   if (connection._tag === "None") return null;
-  const state = assetUrlStateFromResult(result, connection.value.httpBaseUrl);
+  const httpBaseUrl = await ensureE2eeLoopbackBaseUrl(connection.value.httpBaseUrl);
+  const state = assetUrlStateFromResult(result, httpBaseUrl);
   return state._tag === "Success" ? state.url : null;
 }
 
@@ -218,9 +246,11 @@ export function useFreshAssetUrl(
   revision: number,
 ): AsyncResult.AsyncResult<AuthorizedAssetUrl, Error> {
   const connection = usePreparedConnection(environmentId);
-  const httpBaseUrl = connection._tag === "Some" ? connection.value.httpBaseUrl : null;
+  const httpBaseUrl = useMobileLoopbackHttpBaseUrl(
+    connection._tag === "Some" ? connection.value.httpBaseUrl : null,
+  );
   const atom =
-    resource === null
+    resource === null || (connection._tag === "Some" && httpBaseUrl === null)
       ? noFreshAssetUrl
       : freshAssetUrlFamily({ environmentId, resource, httpBaseUrl, revision });
   // Minting fails at once while the environment is unreachable; mint again once a new session is

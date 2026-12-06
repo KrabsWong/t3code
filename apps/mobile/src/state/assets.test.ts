@@ -17,7 +17,10 @@ const state = vi.hoisted(() => ({
   preparedConnectionAtom: null as unknown,
 }));
 
-vi.mock("react", () => ({ useCallback: <A>(callback: A) => callback }));
+vi.mock("react", () => ({
+  useCallback: <A>(callback: A) => callback,
+  useSyncExternalStore: <T>(_subscribe: unknown, getSnapshot: () => T) => getSnapshot(),
+}));
 vi.mock("@effect/atom-react", () => ({
   useAtomMount: () => undefined,
   useAtomSubscribe: () => undefined,

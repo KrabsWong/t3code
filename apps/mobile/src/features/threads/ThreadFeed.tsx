@@ -324,6 +324,7 @@ import { resolveThreadFeedFixedItemSize } from "./thread-feed-item-size";
 import { htmlRenderFrameHeight } from "@t3tools/shared/htmlRender";
 import { htmlRenderRowHeight, ThreadHtmlRender } from "./HtmlRenderWebView";
 import { ThreadMcpApp } from "./McpAppWebView";
+import { ensureE2eeLoopbackBaseUrl } from "../../lib/e2eeLoopbackProxy";
 import { assetEnvironment, useAssetUrl, useRefreshAssetUrl } from "../../state/assets";
 import { useAtomQueryRunner } from "../../state/use-atom-query-runner";
 import {
@@ -895,7 +896,8 @@ function MessageAttachmentFile(props: {
         const error = squashAtomCommandFailure(result);
         return finish(errorDisplayMessage(error, m) ?? gt`The attachment is unavailable.`);
       }
-      const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
+      const resolvedBaseUrl = await ensureE2eeLoopbackBaseUrl(httpBaseUrl);
+      const url = resolveAssetUrl(resolvedBaseUrl, result.value.relativeUrl);
       if (url === null) return finish(gt`The attachment could not be opened.`);
       const shared = await settlePromise(() =>
         downloadAndShareAttachment({

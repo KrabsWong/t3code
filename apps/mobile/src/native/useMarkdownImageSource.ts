@@ -9,6 +9,7 @@ import { normalizeNativeMarkdownUrl } from "../lib/markdownLinks";
 import { useCallback } from "react";
 import * as Option from "effect/Option";
 
+import { ensureE2eeLoopbackBaseUrl } from "../lib/e2eeLoopbackProxy";
 import { m } from "../i18n/messages";
 import { assetEnvironment } from "../state/assets";
 import { environmentSession, usePreparedConnection } from "../state/session";
@@ -58,7 +59,8 @@ export function useMarkdownImageSource(props: {
         throw new Error("Markdown image is unavailable");
       const result = await createUrl({ environmentId, input: { resource: media.resource } });
       if (result._tag !== "Success") throw new Error("Could not authorize Markdown image");
-      const uri = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
+      const resolvedBaseUrl = await ensureE2eeLoopbackBaseUrl(httpBaseUrl);
+      const uri = resolveAssetUrl(resolvedBaseUrl, result.value.relativeUrl);
       if (uri === null) throw new Error("Markdown image URL is invalid");
       return { uri };
     },

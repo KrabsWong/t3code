@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
+import { formatE2eeEndpointUrl, generateE2eeIdentity } from "./e2ee.ts";
 import {
   normalizePreviewUrl,
   PreviewUrlNormalizationError,
@@ -39,6 +40,22 @@ describe("previewPdfAssetUrl", () => {
   it("keeps URLs from the connected environment", () => {
     const source = "https://environment.test/api/assets/token/guide.pdf#page=2";
     expect(previewPdfAssetUrl(source, "https://environment.test")).toBe(source);
+  });
+
+  it("preserves the E2EE prefix when rewriting loopback or E2EE PDF asset URLs", () => {
+    const e2eeBase = formatE2eeEndpointUrl({
+      relayUrl: "https://relay.example.com",
+      hostPublicKey: generateE2eeIdentity().publicKey,
+    });
+    expect(
+      previewPdfAssetUrl(
+        "http://127.0.0.1:14537/api/assets/signed-token/Study%20guide.PDF?revision=2#page=8",
+        e2eeBase,
+      ),
+    ).toBe(`${e2eeBase}/api/assets/signed-token/Study%20guide.PDF?revision=2#page=8`);
+    expect(
+      previewPdfAssetUrl(`${e2eeBase}/api/assets/signed-token/guide.pdf#page=2`, e2eeBase),
+    ).toBe(`${e2eeBase}/api/assets/signed-token/guide.pdf#page=2`);
   });
 });
 

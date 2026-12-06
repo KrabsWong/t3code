@@ -7,6 +7,7 @@ import {
   type ProjectCloneSnapshot,
   WS_METHODS,
 } from "@t3tools/contracts";
+import { resolveE2eeRelativeUrl } from "@t3tools/shared/e2ee";
 import { mediaMimeTypeFromExtension } from "@t3tools/shared/mediaPreview";
 import { isWindowsAbsolutePath } from "@t3tools/shared/path";
 import {
@@ -38,11 +39,7 @@ function parseAssetCollectionKey(key: string) {
 }
 
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
-  try {
-    return new URL(relativeUrl, httpBaseUrl).toString();
-  } catch {
-    return null;
-  }
+  return resolveE2eeRelativeUrl(httpBaseUrl, relativeUrl);
 }
 
 export const EMPTY_ASSET_URL_ATOM = Atom.make(AsyncResult.initial<never, never>(false)).pipe(
@@ -265,7 +262,8 @@ export function createAssetEnvironmentAtoms<R, E>(
     const asset = yield* registry
       .run(local.environmentId, mint(local.environmentId, input))
       .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, () => error))));
-    return { ...asset, relativeUrl: new URL(asset.relativeUrl, local.httpBaseUrl).href };
+    const resolvedUrl = resolveAssetUrl(local.httpBaseUrl, asset.relativeUrl);
+    return { ...asset, relativeUrl: resolvedUrl ?? asset.relativeUrl };
   });
   const createUrl = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:assets:create-url",
