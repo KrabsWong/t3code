@@ -18,6 +18,7 @@ import {
   filePreviewKind,
   FILE_TEXT_PREVIEW_MAX_BYTES,
 } from "@t3tools/shared/filePreview";
+import { wrapE2eeFetch } from "@t3tools/client-runtime/e2ee";
 import { fetch } from "expo/fetch";
 import { File } from "expo-file-system";
 import * as Effect from "effect/Effect";
@@ -46,6 +47,8 @@ interface AttachmentTextKey {
   readonly revision: number;
 }
 
+const e2eeFetch = wrapE2eeFetch(fetch as unknown as typeof globalThis.fetch);
+
 async function readAttachmentText(key: AttachmentTextKey, signal: AbortSignal) {
   if (isLocalUri(key.uri)) {
     return readFilePreviewResponse({ ok: true, body: new File(key.uri).readableStream() }, signal);
@@ -60,7 +63,7 @@ async function readAttachmentText(key: AttachmentTextKey, signal: AbortSignal) {
     if (!refreshed) throw translatableError(msg("Reconnect to this environment and try again."));
     target = refreshed;
   }
-  const response = await fetch(target, {
+  const response = await e2eeFetch(target, {
     signal,
     headers: {
       ...(key.sizeBytes > 0 ? { Range: `bytes=0-${FILE_TEXT_PREVIEW_MAX_BYTES}` } : {}),

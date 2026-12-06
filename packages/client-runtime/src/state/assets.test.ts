@@ -35,7 +35,9 @@ import {
   createProjectFaviconUrlAtomFamily,
   isAssetUrlRefused,
   retainShownAssetUrl,
+  resolveAssetUrl,
 } from "./assets.ts";
+import { formatE2eeEndpointUrl, generateE2eeIdentity } from "@t3tools/shared/e2ee";
 
 describe("project favicon URLs", () => {
   it.effect("mints one URL per environment, folder and icon path, shared by its readers", () => {
@@ -540,5 +542,23 @@ describe("retainShownAssetUrl", () => {
       retainShownAssetUrl(shown, "image", denied, isAssetUrlRefused(denied, "offline", false)),
     ).toBeNull();
     expect(retainShownAssetUrl(shown, "other", { _tag: "Loading" }, false)).toBeNull();
+  });
+});
+
+describe("resolveAssetUrl", () => {
+  it("preserves the E2EE tunnel prefix when resolving root-relative asset paths", () => {
+    const e2eeBase = formatE2eeEndpointUrl({
+      relayUrl: "https://relay.example.com",
+      hostPublicKey: generateE2eeIdentity().publicKey,
+    });
+    expect(resolveAssetUrl(e2eeBase, "/api/assets/tok/page.html?v=1#t3-theme=dark")).toBe(
+      `${e2eeBase}/api/assets/tok/page.html?v=1#t3-theme=dark`,
+    );
+    expect(resolveAssetUrl("https://host.tailnet.test", "/api/assets/tok/page.html")).toBe(
+      "https://host.tailnet.test/api/assets/tok/page.html",
+    );
+    expect(resolveAssetUrl(e2eeBase, "http://127.0.0.1:4567/api/assets/tok/page.html")).toBe(
+      "http://127.0.0.1:4567/api/assets/tok/page.html",
+    );
   });
 });

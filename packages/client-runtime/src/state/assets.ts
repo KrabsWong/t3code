@@ -295,7 +295,8 @@ export function createAssetEnvironmentAtoms<R, E>(
     const asset = yield* registry
       .run(local.environmentId, minter.mint(input))
       .pipe(Effect.catchCause((cause) => Effect.failCause(Cause.map(cause, () => error))));
-    return { ...asset, relativeUrl: new URL(asset.relativeUrl, local.httpBaseUrl).href };
+    const resolvedUrl = resolveAssetUrl(local.httpBaseUrl, asset.relativeUrl);
+    return { ...asset, relativeUrl: resolvedUrl ?? asset.relativeUrl };
   });
   const createUrl = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:assets:create-url",
