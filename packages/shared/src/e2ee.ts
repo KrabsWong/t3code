@@ -13,6 +13,7 @@ const utf8Encoder = new TextEncoder();
 const utf8Decoder = new TextDecoder();
 
 export const E2EE_PROTOCOL_VERSION = 1;
+export const E2EE_HTTP_CHUNK_BYTES = 192 * 1024;
 
 export interface E2eeIdentity {
   readonly privateKey: Uint8Array;
@@ -62,11 +63,48 @@ export type E2eeTunnelFrame =
       readonly bodyBase64?: string;
     }
   | {
+      readonly kind: "http_req_start";
+      readonly streamId: number;
+      readonly method: string;
+      readonly path: string;
+      readonly headers: ReadonlyArray<readonly [string, string]>;
+    }
+  | {
+      readonly kind: "http_req_chunk";
+      readonly streamId: number;
+      readonly dataBase64: string;
+    }
+  | {
+      readonly kind: "http_req_end";
+      readonly streamId: number;
+      readonly error?: string;
+    }
+  | {
       readonly kind: "http_res";
       readonly streamId: number;
       readonly status: number;
       readonly headers: ReadonlyArray<readonly [string, string]>;
       readonly bodyBase64?: string;
+    }
+  | {
+      readonly kind: "http_res_start";
+      readonly streamId: number;
+      readonly status: number;
+      readonly headers: ReadonlyArray<readonly [string, string]>;
+    }
+  | {
+      readonly kind: "http_res_chunk";
+      readonly streamId: number;
+      readonly dataBase64: string;
+    }
+  | {
+      readonly kind: "http_res_end";
+      readonly streamId: number;
+      readonly error?: string;
+    }
+  | {
+      readonly kind: "http_cancel";
+      readonly streamId: number;
     }
   | {
       readonly kind: "ws_open";
@@ -94,7 +132,7 @@ export type E2eeTunnelFrame =
   | { readonly kind: "ping"; readonly ts: number }
   | { readonly kind: "pong"; readonly ts: number };
 
-function concatBytes(...chunks: ReadonlyArray<Uint8Array>): Uint8Array {
+export function concatBytes(...chunks: ReadonlyArray<Uint8Array>): Uint8Array {
   let total = 0;
   for (const chunk of chunks) total += chunk.length;
   const out = new Uint8Array(total);
@@ -433,6 +471,26 @@ export function parseE2eeEndpointUrl(rawUrl: string): E2eeEndpoint | null {
 
 export function isE2eeEndpointUrl(rawUrl: string): boolean {
   return parseE2eeEndpointUrl(rawUrl) !== null;
+}
+
+export function resolveE2eeRelativeUrl(httpBaseUrl: string, relativeUrl: string): string | null {
+  try {
+    if (/^[a-z][a-z\d+.-]*:/i.test(relativeUrl)) {
+      return new URL(relativeUrl).toString();
+    }
+    const e2ee = parseE2eeEndpointUrl(httpBaseUrl);
+    if (!e2ee) {
+      return new URL(relativeUrl, httpBaseUrl).toString();
+    }
+    const base = new URL(httpBaseUrl);
+    const resolved = new URL(relativeUrl, "http://e2ee.invalid");
+    base.pathname = `${E2EE_PATH_PREFIX}${e2ee.tunnelId}__${e2ee.hostPublicKeyBase64Url}${resolved.pathname}`;
+    base.search = resolved.search;
+    base.hash = resolved.hash;
+    return base.toString();
+  } catch {
+    return null;
+  }
 }
 
 function deriveSessionKeys(input: {

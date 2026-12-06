@@ -8,6 +8,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { useAtomValue } from "@effect/atom-react";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { useMobileLoopbackHttpBaseUrl } from "../lib/e2eeLoopbackProxy";
 import { useEnvironmentQuery } from "./query";
 import { environmentSession, usePreparedConnection } from "./session";
 
@@ -61,9 +62,17 @@ const deviceHubAccessAtom = Atom.family((environmentId: EnvironmentId) =>
 export function useDeviceHubAccess(environmentId: EnvironmentId, hostId: string, viewer: string) {
   const prepared = usePreparedConnection(environmentId);
   const query = useEnvironmentQuery(deviceHubAccessAtom(environmentId)(viewer));
+  const rawAccess =
+    query.data && query.error === null && Option.isSome(prepared) ? query.data : null;
+  const loopbackHttpBase = useMobileLoopbackHttpBaseUrl(rawAccess?.httpBase ?? null);
   const access =
-    query.data && query.error === null && Option.isSome(prepared)
-      ? { ...query.data, query: { ...query.data.query, hostId } }
+    rawAccess !== null && loopbackHttpBase !== null
+      ? {
+          ...rawAccess,
+          httpBase: loopbackHttpBase,
+          wsBase: loopbackHttpBase.replace(/^http/i, "ws"),
+          query: { ...rawAccess.query, hostId },
+        }
       : null;
   return { access, error: query.error, refresh: query.refresh };
 }

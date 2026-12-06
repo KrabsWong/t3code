@@ -5,7 +5,9 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import {
+  E2EE_HTTP_CHUNK_BYTES,
   acceptClientHello,
+  concatBytes,
   decodeBase64,
   decodeBase64Url,
   encodeBase64,
@@ -33,11 +35,24 @@ export interface E2eeTunnelClientHandle {
   readonly close: () => Promise<void>;
 }
 
+interface PendingHttpRequestBuffer {
+  readonly method: string;
+  readonly path: string;
+  readonly headers: ReadonlyArray<readonly [string, string]>;
+  readonly chunks: Array<Uint8Array>;
+  totalBytes: number;
+}
+
 interface ActiveSession {
   readonly sessionId: string;
   cipher: E2eeCipherState | null;
   readonly localSockets: Map<number, WebSocket>;
+  readonly pendingRequests: Map<number, PendingHttpRequestBuffer>;
+  readonly responseControllers: Map<number, AbortController>;
 }
+
+const MAX_BUFFERED_HTTP_REQUEST_BYTES = 128 * 1024 * 1024;
+const WS_BACKPRESSURE_HIGH_WATER_BYTES = 4 * 1024 * 1024;
 
 const IDENTITY_FILENAME = "e2ee-identity.json";
 const RELAY_CONFIG_FILENAME = "e2ee-relay.json";
@@ -179,6 +194,11 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     const session = sessions.get(sessionId);
     if (!session) return;
     sessions.delete(sessionId);
+    for (const controller of session.responseControllers.values()) {
+      controller.abort();
+    }
+    session.responseControllers.clear();
+    session.pendingRequests.clear();
     for (const localWs of session.localSockets.values()) {
       try {
         localWs.close();
@@ -187,54 +207,223 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
     session.localSockets.clear();
   };
 
-  const handleHttpRequest = async (
+  const waitForSendDrain = async (
     session: ActiveSession,
-    frame: Extract<E2eeTunnelFrame, { readonly kind: "http_req" }>,
+    signal: AbortSignal,
+  ): Promise<boolean> => {
+    const canSend = () =>
+      !closed &&
+      !signal.aborted &&
+      session.cipher !== null &&
+      currentWs !== null &&
+      currentWs.readyState === WebSocket.OPEN;
+    while (
+      canSend() &&
+      currentWs !== null &&
+      currentWs.bufferedAmount > WS_BACKPRESSURE_HIGH_WATER_BYTES
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    return canSend();
+  };
+
+  const executeHttpRequest = async (
+    session: ActiveSession,
+    input: {
+      readonly streamId: number;
+      readonly method: string;
+      readonly path: string;
+      readonly headers: ReadonlyArray<readonly [string, string]>;
+      readonly body?: Uint8Array;
+    },
   ): Promise<void> => {
-    const safePath = frame.path.startsWith("/") ? frame.path : `/${frame.path}`;
+    const safePath = input.path.startsWith("/") ? input.path : `/${input.path}`;
     const targetUrl = `${localHttpOrigin}${safePath}`;
     const headers = new Headers();
-    for (const [k, v] of frame.headers) {
+    for (const [k, v] of input.headers) {
       const lower = k.toLowerCase();
-      if (lower === "host" || lower === "connection" || lower === "content-length") continue;
+      if (
+        lower === "host" ||
+        lower === "connection" ||
+        lower === "content-length" ||
+        lower === "accept-encoding"
+      ) {
+        continue;
+      }
       headers.append(k, v);
     }
+    // Keep loopback responses uncompressed so headers (Content-Length / Content-Encoding) stay exact.
+    headers.set("accept-encoding", "identity");
+
+    const controller = new AbortController();
+    session.responseControllers.set(input.streamId, controller);
 
     try {
-      const body = frame.bodyBase64 !== undefined ? decodeBase64(frame.bodyBase64) : undefined;
       const response = await fetch(targetUrl, {
-        method: frame.method,
+        method: input.method,
         headers,
         redirect: "manual",
-        ...(body !== undefined && frame.method !== "GET" && frame.method !== "HEAD"
-          ? { body: Buffer.from(body) }
+        signal: controller.signal,
+        ...(input.body !== undefined && input.method !== "GET" && input.method !== "HEAD"
+          ? { body: Buffer.from(input.body) }
           : {}),
       });
-      const resBytes = new Uint8Array(await response.arrayBuffer());
+
+      const contentEncoding = response.headers.get("content-encoding")?.trim().toLowerCase();
+      const decodedByFetch = Boolean(contentEncoding && contentEncoding !== "identity");
       const resHeaders: Array<readonly [string, string]> = [];
       response.headers.forEach((value, key) => {
         const lower = key.toLowerCase();
-        if (lower === "transfer-encoding" || lower === "connection") return;
+        if (lower === "transfer-encoding" || lower === "connection" || lower === "keep-alive") {
+          return;
+        }
+        if (decodedByFetch && (lower === "content-encoding" || lower === "content-length")) {
+          return;
+        }
         resHeaders.push([key, value]);
       });
 
-      sendEncrypted(session, {
-        kind: "http_res",
-        streamId: frame.streamId,
-        status: response.status,
-        headers: resHeaders,
-        ...(resBytes.length > 0 ? { bodyBase64: encodeBase64(resBytes) } : {}),
-      });
+      const bodyless =
+        input.method === "HEAD" ||
+        response.status === 204 ||
+        response.status === 304 ||
+        response.body === null;
+      if (bodyless) {
+        sendEncrypted(session, {
+          kind: "http_res",
+          streamId: input.streamId,
+          status: response.status,
+          headers: resHeaders,
+        });
+        return;
+      }
+
+      const reader = response.body.getReader();
+      let streamed = false;
+      const smallChunks: Array<Uint8Array> = [];
+      let smallTotal = 0;
+
+      const sendChunkedBytes = async (bytes: Uint8Array): Promise<boolean> => {
+        for (let offset = 0; offset < bytes.byteLength; offset += E2EE_HTTP_CHUNK_BYTES) {
+          if (!(await waitForSendDrain(session, controller.signal))) {
+            return false;
+          }
+          const slice = bytes.subarray(
+            offset,
+            Math.min(offset + E2EE_HTTP_CHUNK_BYTES, bytes.byteLength),
+          );
+          sendEncrypted(session, {
+            kind: "http_res_chunk",
+            streamId: input.streamId,
+            dataBase64: encodeBase64(slice),
+          });
+        }
+        return true;
+      };
+
+      try {
+        while (true) {
+          if (controller.signal.aborted) {
+            await reader.cancel().catch(() => {});
+            return;
+          }
+          const { done, value } = await reader.read();
+          if (done) {
+            if (!streamed) {
+              const singleBody = smallTotal > 0 ? concatBytes(...smallChunks) : undefined;
+              sendEncrypted(session, {
+                kind: "http_res",
+                streamId: input.streamId,
+                status: response.status,
+                headers: resHeaders,
+                ...(singleBody && singleBody.byteLength > 0
+                  ? { bodyBase64: encodeBase64(singleBody) }
+                  : {}),
+              });
+            } else {
+              sendEncrypted(session, {
+                kind: "http_res_end",
+                streamId: input.streamId,
+              });
+            }
+            return;
+          }
+          if (value.byteLength === 0) continue;
+
+          if (!streamed && smallTotal + value.byteLength <= E2EE_HTTP_CHUNK_BYTES) {
+            smallChunks.push(value);
+            smallTotal += value.byteLength;
+            continue;
+          }
+
+          if (!streamed) {
+            streamed = true;
+            sendEncrypted(session, {
+              kind: "http_res_start",
+              streamId: input.streamId,
+              status: response.status,
+              headers: resHeaders,
+            });
+            if (smallTotal > 0) {
+              const ok = await sendChunkedBytes(concatBytes(...smallChunks));
+              smallChunks.length = 0;
+              smallTotal = 0;
+              if (!ok) {
+                await reader.cancel().catch(() => {});
+                return;
+              }
+            }
+          }
+
+          const ok = await sendChunkedBytes(value);
+          if (!ok) {
+            await reader.cancel().catch(() => {});
+            return;
+          }
+        }
+      } catch (streamError) {
+        await reader.cancel().catch(() => {});
+        if (controller.signal.aborted) return;
+        const message = streamError instanceof Error ? streamError.message : String(streamError);
+        if (streamed) {
+          sendEncrypted(session, {
+            kind: "http_res_end",
+            streamId: input.streamId,
+            error: `E2EE stream error: ${message}`,
+          });
+          return;
+        }
+        throw streamError;
+      }
     } catch (error) {
+      if (controller.signal.aborted) return;
       const message = error instanceof Error ? error.message : String(error);
       sendEncrypted(session, {
         kind: "http_res",
-        streamId: frame.streamId,
+        streamId: input.streamId,
         status: 502,
         headers: [["content-type", "text/plain; charset=utf-8"]],
         bodyBase64: encodeBase64(new TextEncoder().encode(`E2EE loopback error: ${message}`)),
       });
+    } finally {
+      if (session.responseControllers.get(input.streamId) === controller) {
+        session.responseControllers.delete(input.streamId);
+      }
     }
+  };
+
+  const handleHttpRequest = async (
+    session: ActiveSession,
+    frame: Extract<E2eeTunnelFrame, { readonly kind: "http_req" }>,
+  ): Promise<void> => {
+    const body = frame.bodyBase64 !== undefined ? decodeBase64(frame.bodyBase64) : undefined;
+    await executeHttpRequest(session, {
+      streamId: frame.streamId,
+      method: frame.method,
+      path: frame.path,
+      headers: frame.headers,
+      ...(body !== undefined ? { body } : {}),
+    });
   };
 
   const handleWsOpen = (
@@ -301,6 +490,58 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
       case "http_req":
         void handleHttpRequest(session, frame);
         return;
+      case "http_req_start":
+        session.pendingRequests.set(frame.streamId, {
+          method: frame.method,
+          path: frame.path,
+          headers: frame.headers,
+          chunks: [],
+          totalBytes: 0,
+        });
+        return;
+      case "http_req_chunk": {
+        const pending = session.pendingRequests.get(frame.streamId);
+        if (!pending) return;
+        const bytes = decodeBase64(frame.dataBase64);
+        if (pending.totalBytes + bytes.byteLength > MAX_BUFFERED_HTTP_REQUEST_BYTES) {
+          session.pendingRequests.delete(frame.streamId);
+          sendEncrypted(session, {
+            kind: "http_res",
+            streamId: frame.streamId,
+            status: 413,
+            headers: [["content-type", "text/plain; charset=utf-8"]],
+            bodyBase64: encodeBase64(new TextEncoder().encode("E2EE request body too large.")),
+          });
+          return;
+        }
+        pending.chunks.push(bytes);
+        pending.totalBytes += bytes.byteLength;
+        return;
+      }
+      case "http_req_end": {
+        const pending = session.pendingRequests.get(frame.streamId);
+        if (!pending) return;
+        session.pendingRequests.delete(frame.streamId);
+        if (frame.error) return;
+        const body = pending.totalBytes > 0 ? concatBytes(...pending.chunks) : undefined;
+        void executeHttpRequest(session, {
+          streamId: frame.streamId,
+          method: pending.method,
+          path: pending.path,
+          headers: pending.headers,
+          ...(body !== undefined ? { body } : {}),
+        });
+        return;
+      }
+      case "http_cancel": {
+        session.pendingRequests.delete(frame.streamId);
+        const controller = session.responseControllers.get(frame.streamId);
+        if (controller) {
+          session.responseControllers.delete(frame.streamId);
+          controller.abort();
+        }
+        return;
+      }
       case "ws_open":
         handleWsOpen(session, frame);
         return;
@@ -425,6 +666,8 @@ export function startE2eeTunnelClient(options: E2eeTunnelClientOptions): E2eeTun
           sessionId: envelope.sessionId,
           cipher: null,
           localSockets: new Map(),
+          pendingRequests: new Map(),
+          responseControllers: new Map(),
         });
         return;
       }

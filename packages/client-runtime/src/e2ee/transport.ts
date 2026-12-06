@@ -1,7 +1,9 @@
 // @effect-diagnostics globalTimers:off - Promise-based fetch/WebSocket transport adapter runs outside Effect fibers.
 // @effect-diagnostics globalDate:off - Relay heartbeat timestamps run outside Effect fibers.
 import {
+  E2EE_HTTP_CHUNK_BYTES,
   completeServerHello,
+  concatBytes,
   createClientHello,
   decodeBase64,
   encodeBase64,
@@ -14,14 +16,29 @@ import {
 
 type SocketFactory = (url: string, protocols?: string | ReadonlyArray<string>) => WebSocket;
 
-interface PendingHttpRequest {
-  readonly resolve: (response: Response) => void;
-  readonly reject: (error: Error) => void;
-  readonly timer: ReturnType<typeof setTimeout>;
+export interface E2eeStreamFetchHandlers {
+  readonly onStart: (status: number, headers: ReadonlyArray<readonly [string, string]>) => void;
+  readonly onChunk: (chunk: Uint8Array) => void;
+  readonly onEnd: () => void;
+  readonly onError: (error: Error) => void;
+}
+
+interface PendingHttpStream {
+  readonly method: string;
+  readonly innerPath: string;
+  readonly onStart: (status: number, headers: ReadonlyArray<readonly [string, string]>) => void;
+  readonly onChunk: (chunk: Uint8Array) => void;
+  readonly onEnd: () => void;
+  readonly onError: (error: Error) => void;
+  readonly abortCleanup?: () => void;
+  started: boolean;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 const HTTP_TIMEOUT_MS = 30_000;
 const HANDSHAKE_TIMEOUT_MS = 15_000;
+const WS_BACKPRESSURE_HIGH_WATER_BYTES = 4 * 1024 * 1024;
+const MAX_BUFFERED_RESPONSE_BYTES = 128 * 1024 * 1024;
 
 class E2eeVirtualWebSocket {
   static readonly CONNECTING = 0;
@@ -177,7 +194,7 @@ export class E2eeClientTunnel {
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private lastActivityAt = 0;
   private nextStreamId = 1;
-  private readonly pendingHttp = new Map<number, PendingHttpRequest>();
+  private readonly pendingHttp = new Map<number, PendingHttpStream>();
   private readonly virtualSockets = new Map<number, E2eeVirtualWebSocket>();
   private readonly endpoint: E2eeEndpoint;
   private readonly createSocket: SocketFactory;
@@ -206,7 +223,8 @@ export class E2eeClientTunnel {
     }
     for (const [streamId, pending] of this.pendingHttp) {
       clearTimeout(pending.timer);
-      pending.reject(error);
+      pending.abortCleanup?.();
+      pending.onError(error);
       this.pendingHttp.delete(streamId);
     }
     for (const [streamId, vs] of this.virtualSockets) {
@@ -334,6 +352,32 @@ export class E2eeClientTunnel {
     this.ws.send(JSON.stringify(wire));
   }
 
+  private armHttpTimeout(streamId: number, pending: PendingHttpStream): void {
+    clearTimeout(pending.timer);
+    pending.timer = setTimeout(() => {
+      if (this.pendingHttp.get(streamId) !== pending) return;
+      this.pendingHttp.delete(streamId);
+      pending.abortCleanup?.();
+      try {
+        this.sendEncrypted({ kind: "http_cancel", streamId });
+      } catch {}
+      pending.onError(
+        new Error(`E2EE HTTP request timed out: ${pending.method} ${pending.innerPath}`),
+      );
+    }, HTTP_TIMEOUT_MS);
+  }
+
+  private async waitForSendDrain(signal?: AbortSignal): Promise<void> {
+    while (
+      this.ws !== null &&
+      this.ws.readyState === WebSocket.OPEN &&
+      this.ws.bufferedAmount > WS_BACKPRESSURE_HIGH_WATER_BYTES
+    ) {
+      if (signal?.aborted) return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  }
+
   private dispatchFrame(frame: E2eeTunnelFrame): void {
     switch (frame.kind) {
       case "http_res": {
@@ -341,17 +385,47 @@ export class E2eeClientTunnel {
         if (!pending) return;
         this.pendingHttp.delete(frame.streamId);
         clearTimeout(pending.timer);
-        const headers = new Headers();
-        for (const [k, v] of frame.headers) {
-          headers.append(k, v);
+        pending.abortCleanup?.();
+        pending.started = true;
+        pending.onStart(frame.status, frame.headers);
+        if (frame.bodyBase64) {
+          const body = decodeBase64(frame.bodyBase64);
+          if (body.byteLength > 0) {
+            pending.onChunk(body);
+          }
         }
-        const body = frame.bodyBase64 ? decodeBase64(frame.bodyBase64) : null;
-        pending.resolve(
-          new Response(body === null ? null : (body.slice().buffer as ArrayBuffer), {
-            status: frame.status,
-            headers,
-          }),
-        );
+        pending.onEnd();
+        return;
+      }
+      case "http_res_start": {
+        const pending = this.pendingHttp.get(frame.streamId);
+        if (!pending || pending.started) return;
+        pending.started = true;
+        this.armHttpTimeout(frame.streamId, pending);
+        pending.onStart(frame.status, frame.headers);
+        return;
+      }
+      case "http_res_chunk": {
+        const pending = this.pendingHttp.get(frame.streamId);
+        if (!pending || !pending.started) return;
+        this.armHttpTimeout(frame.streamId, pending);
+        const chunk = decodeBase64(frame.dataBase64);
+        if (chunk.byteLength > 0) {
+          pending.onChunk(chunk);
+        }
+        return;
+      }
+      case "http_res_end": {
+        const pending = this.pendingHttp.get(frame.streamId);
+        if (!pending) return;
+        this.pendingHttp.delete(frame.streamId);
+        clearTimeout(pending.timer);
+        pending.abortCleanup?.();
+        if (frame.error) {
+          pending.onError(new Error(frame.error));
+        } else {
+          pending.onEnd();
+        }
         return;
       }
       case "ws_opened": {
@@ -375,10 +449,65 @@ export class E2eeClientTunnel {
     }
   }
 
-  async fetch(innerPath: string, init?: RequestInit): Promise<Response> {
-    await this.ensureConnected();
+  private async readBodyBytes(body: RequestInit["body"]): Promise<Uint8Array | undefined> {
+    if (body === undefined || body === null) return undefined;
+    if (typeof body === "string") {
+      return new TextEncoder().encode(body);
+    }
+    if (body instanceof ArrayBuffer) {
+      return new Uint8Array(body);
+    }
+    if (ArrayBuffer.isView(body)) {
+      return new Uint8Array(body.buffer, body.byteOffset, body.byteLength);
+    }
+    if (typeof Blob !== "undefined" && body instanceof Blob) {
+      return new Uint8Array(await body.arrayBuffer());
+    }
+    return undefined;
+  }
+
+  fetchStream(
+    innerPath: string,
+    init: RequestInit | undefined,
+    handlers: E2eeStreamFetchHandlers,
+  ): { readonly cancel: () => void } {
     const streamId = this.nextStreamId++;
     const method = (init?.method ?? "GET").toUpperCase();
+    const signal = init?.signal ?? undefined;
+    let settled = false;
+
+    const fail = (error: Error) => {
+      if (settled) return;
+      settled = true;
+      const pending = this.pendingHttp.get(streamId);
+      if (pending) {
+        this.pendingHttp.delete(streamId);
+        clearTimeout(pending.timer);
+        pending.abortCleanup?.();
+      }
+      handlers.onError(error);
+    };
+
+    const cancel = () => {
+      if (settled) return;
+      settled = true;
+      const pending = this.pendingHttp.get(streamId);
+      if (pending) {
+        this.pendingHttp.delete(streamId);
+        clearTimeout(pending.timer);
+        pending.abortCleanup?.();
+      }
+      try {
+        this.sendEncrypted({ kind: "http_cancel", streamId });
+      } catch {}
+      handlers.onError(new Error("E2EE HTTP request aborted."));
+    };
+
+    if (signal?.aborted) {
+      cancel();
+      return { cancel };
+    }
+
     const headers: Array<readonly [string, string]> = [];
     if (init?.headers) {
       const normalized = new Headers(init.headers);
@@ -387,42 +516,137 @@ export class E2eeClientTunnel {
       });
     }
 
-    let bodyBase64: string | undefined;
-    if (init?.body !== undefined && init.body !== null) {
-      if (typeof init.body === "string") {
-        bodyBase64 = encodeBase64(new TextEncoder().encode(init.body));
-      } else if (init.body instanceof ArrayBuffer) {
-        bodyBase64 = encodeBase64(new Uint8Array(init.body));
-      } else if (ArrayBuffer.isView(init.body)) {
-        bodyBase64 = encodeBase64(
-          new Uint8Array(init.body.buffer, init.body.byteOffset, init.body.byteLength),
-        );
-      } else if (typeof Blob !== "undefined" && init.body instanceof Blob) {
-        bodyBase64 = encodeBase64(new Uint8Array(await init.body.arrayBuffer()));
-      }
-    }
+    const onAbort = () => cancel();
+    signal?.addEventListener("abort", onAbort, { once: true });
+    const abortCleanup = () => {
+      signal?.removeEventListener("abort", onAbort);
+    };
 
-    return await new Promise<Response>((resolve, reject) => {
-      const timer = setTimeout(() => {
+    const pending: PendingHttpStream = {
+      method,
+      innerPath,
+      onStart: handlers.onStart,
+      onChunk: handlers.onChunk,
+      onEnd: () => {
+        if (settled) return;
+        settled = true;
+        abortCleanup();
+        handlers.onEnd();
+      },
+      onError: (error) => {
+        if (settled) return;
+        settled = true;
+        abortCleanup();
+        handlers.onError(error);
+      },
+      abortCleanup,
+      started: false,
+      timer: setTimeout(() => {
+        if (this.pendingHttp.get(streamId) !== pending) return;
         this.pendingHttp.delete(streamId);
-        reject(new Error(`E2EE HTTP request timed out: ${method} ${innerPath}`));
-      }, HTTP_TIMEOUT_MS);
+        try {
+          this.sendEncrypted({ kind: "http_cancel", streamId });
+        } catch {}
+        pending.onError(new Error(`E2EE HTTP request timed out: ${method} ${innerPath}`));
+      }, HTTP_TIMEOUT_MS),
+    };
+    this.pendingHttp.set(streamId, pending);
 
-      this.pendingHttp.set(streamId, { resolve, reject, timer });
-      try {
+    void (async () => {
+      const bodyBytes = await this.readBodyBytes(init?.body);
+      if (settled || signal?.aborted) return;
+      await this.ensureConnected();
+      if (settled || signal?.aborted) return;
+
+      if (!bodyBytes || bodyBytes.byteLength <= E2EE_HTTP_CHUNK_BYTES) {
         this.sendEncrypted({
           kind: "http_req",
           streamId,
           method,
           path: innerPath,
           headers,
-          ...(bodyBase64 !== undefined ? { bodyBase64 } : {}),
+          ...(bodyBytes && bodyBytes.byteLength > 0 ? { bodyBase64: encodeBase64(bodyBytes) } : {}),
         });
-      } catch (error) {
-        clearTimeout(timer);
-        this.pendingHttp.delete(streamId);
-        reject(error instanceof Error ? error : new Error(String(error)));
+        return;
       }
+
+      this.sendEncrypted({
+        kind: "http_req_start",
+        streamId,
+        method,
+        path: innerPath,
+        headers,
+      });
+      for (let offset = 0; offset < bodyBytes.byteLength; offset += E2EE_HTTP_CHUNK_BYTES) {
+        if (settled || signal?.aborted) {
+          try {
+            this.sendEncrypted({ kind: "http_req_end", streamId, error: "aborted" });
+          } catch {}
+          return;
+        }
+        await this.waitForSendDrain(signal);
+        if (settled || signal?.aborted) return;
+        const slice = bodyBytes.subarray(
+          offset,
+          Math.min(offset + E2EE_HTTP_CHUNK_BYTES, bodyBytes.byteLength),
+        );
+        this.sendEncrypted({
+          kind: "http_req_chunk",
+          streamId,
+          dataBase64: encodeBase64(slice),
+        });
+      }
+      this.sendEncrypted({ kind: "http_req_end", streamId });
+    })().catch((error: unknown) => {
+      fail(error instanceof Error ? error : new Error(String(error)));
+    });
+
+    return { cancel };
+  }
+
+  async fetch(innerPath: string, init?: RequestInit): Promise<Response> {
+    return await new Promise<Response>((resolve, reject) => {
+      let status = 200;
+      const responseHeaders = new Headers();
+      const chunks: Array<Uint8Array> = [];
+      let totalBytes = 0;
+      let resolved = false;
+
+      const stream = this.fetchStream(innerPath, init, {
+        onStart: (resStatus, resHeaders) => {
+          status = resStatus;
+          for (const [k, v] of resHeaders) {
+            responseHeaders.append(k, v);
+          }
+        },
+        onChunk: (chunk) => {
+          if (resolved) return;
+          if (totalBytes + chunk.byteLength > MAX_BUFFERED_RESPONSE_BYTES) {
+            resolved = true;
+            stream.cancel();
+            reject(new Error(`E2EE HTTP response exceeded ${MAX_BUFFERED_RESPONSE_BYTES} bytes.`));
+            return;
+          }
+          chunks.push(chunk);
+          totalBytes += chunk.byteLength;
+        },
+        onEnd: () => {
+          if (resolved) return;
+          resolved = true;
+          const body = totalBytes > 0 ? concatBytes(...chunks) : null;
+          resolve(
+            new Response(body === null ? null : (body.slice().buffer as ArrayBuffer), {
+              status,
+              headers: responseHeaders,
+            }),
+          );
+        },
+        onError: (error) => {
+          if (resolved) return;
+          resolved = true;
+          reject(error);
+        },
+      });
     });
   }
 
@@ -474,17 +698,33 @@ export class E2eeClientTunnel {
 
 const tunnelPool = new Map<string, E2eeClientTunnel>();
 
+export function getE2eeTunnelKey(endpoint: E2eeEndpoint): string {
+  return `${endpoint.relayWsUrl}|${endpoint.hostPublicKeyBase64Url}`;
+}
+
 export function getOrCreateE2eeTunnel(
   endpoint: E2eeEndpoint,
   createSocket?: SocketFactory,
 ): E2eeClientTunnel {
-  const key = `${endpoint.relayWsUrl}|${endpoint.hostPublicKeyBase64Url}`;
+  const key = getE2eeTunnelKey(endpoint);
   let tunnel = tunnelPool.get(key);
   if (!tunnel) {
     tunnel = new E2eeClientTunnel(endpoint, createSocket);
     tunnelPool.set(key, tunnel);
   }
   return tunnel;
+}
+
+export function getE2eeTunnelForUrl(
+  rawUrl: string,
+  createSocket?: SocketFactory,
+): { readonly tunnel: E2eeClientTunnel; readonly endpoint: E2eeEndpoint } | null {
+  const endpoint = parseE2eeEndpointUrl(rawUrl);
+  if (!endpoint) return null;
+  return {
+    tunnel: getOrCreateE2eeTunnel(endpoint, createSocket),
+    endpoint,
+  };
 }
 
 export function clearE2eeTunnelPool(): void {
@@ -518,9 +758,11 @@ export function wrapE2eeFetch(
           : input.method !== "GET" && input.method !== "HEAD"
             ? await input.clone().arrayBuffer()
             : undefined;
+      const signal = init?.signal ?? input.signal;
       mergedInit = {
         method: init?.method ?? input.method,
         headers,
+        ...(signal ? { signal } : {}),
         ...(body !== undefined ? { body } : {}),
       };
     }

@@ -1,7 +1,7 @@
 {
   "platforms": ["apple", "android"],
   "apple": {
-    "modules": ["T3NativeControlsModule", "T3KeyboardCommandsModule"],
+    "modules": ["T3NativeControlsModule", "T3KeyboardCommandsModule", "T3E2eeLoopbackProxyModule"],
     "appDelegateSubscribers": [
       "T3WorkspaceOrientationSubscriber",
       "T3MenuDismissTouchGateSubscriber",
@@ -16,7 +16,8 @@
       "expo.modules.t3nativecontrols.T3FoldPostureModule",
       "expo.modules.t3nativecontrols.T3SecretInputModule",
       "expo.modules.t3nativecontrols.T3StoreUpdateModule",
-      "expo.modules.t3nativecontrols.T3BackgroundDownloadsModule"
+      "expo.modules.t3nativecontrols.T3BackgroundDownloadsModule",
+      "expo.modules.t3nativecontrols.T3E2eeLoopbackProxyModule"
     ]
   }
 }

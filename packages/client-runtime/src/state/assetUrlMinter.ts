@@ -1,6 +1,7 @@
 import type { AssetCreateUrlInput } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { resolveE2eeRelativeUrl } from "@t3tools/shared/e2ee";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,11 +15,7 @@ export const ASSET_URL_MAX_IN_FLIGHT = 6;
 const requestAssetUrl = (input: AssetCreateUrlInput) => request(WS_METHODS.assetsCreateUrl, input);
 
 export function resolveAssetUrl(httpBaseUrl: string, relativeUrl: string): string | null {
-  try {
-    return new URL(relativeUrl, httpBaseUrl).toString();
-  } catch {
-    return null;
-  }
+  return resolveE2eeRelativeUrl(httpBaseUrl, relativeUrl);
 }
 
 export type AssetUrlMintError = Effect.Error<ReturnType<typeof requestAssetUrl>>;
