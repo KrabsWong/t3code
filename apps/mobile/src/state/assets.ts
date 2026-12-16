@@ -26,10 +26,7 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import {
-  ensureE2eeLoopbackBaseUrl,
-  useMobileLoopbackHttpBaseUrl,
-} from "../lib/e2eeLoopbackProxy";
+import { ensureE2eeLoopbackBaseUrl, useMobileLoopbackHttpBaseUrl } from "../lib/e2eeLoopbackProxy";
 import { projectFaviconDatabaseCache } from "../lib/projectFaviconDatabaseCache";
 import { type AssetUrlState, deriveAssetUrlState } from "./asset-url-state";
 import { appAtomRegistry } from "./atom-registry";
