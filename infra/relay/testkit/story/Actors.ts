@@ -1092,7 +1092,7 @@ export const Device = {
   }),
 };
 
-// ── Hook / Webhook / Telemetry actors ───────────────────────────────────────────────────────
+// ── Hook / Webhook actors ────────────────────────────────────────────────────────────────────
 
 export const Hook = {
   send: (
@@ -1158,26 +1158,6 @@ export const Webhook = {
             body: signed.body,
           });
         }),
-    ),
-};
-
-export const Telemetry = {
-  send: (
-    projectId: string,
-    signal: "metrics" | "traces" | "logs",
-    body: unknown,
-    options?: { readonly ip?: string },
-  ): Runner.StoryStep =>
-    step("telemetry", `POST ${signal}`, (state) =>
-      state
-        .http("POST", `/v1/mobile/observe/${projectId}/v1/${signal}`, {
-          headers: {
-            "content-type": "application/json",
-            "cf-connecting-ip": options?.ip ?? "203.0.113.7",
-          },
-          body: typeof body === "string" ? body : encodeJson(body),
-        })
-        .pipe(Effect.asVoid),
     ),
 };
 
@@ -1366,13 +1346,6 @@ export const External = {
       }),
     ),
 
-  setSourceMap: (key: string, map: string): Runner.StoryStep =>
-    step("external", `register source map ${key}`, (state) =>
-      Effect.sync(() => {
-        state.ctx.sourceMaps.set(key, map);
-      }),
-    ),
-
   failNextEmail: (message = "smtp transient"): Runner.StoryStep =>
     step("external", `fail next email (${message})`, (state) =>
       Effect.sync(() => {
@@ -1390,14 +1363,11 @@ export const External = {
       }),
     ),
 
-  clearRecorded: (
-    kind: "apns" | "fcm" | "axiom" | "spans" | "hookInboxCleared",
-  ): Runner.StoryStep =>
+  clearRecorded: (kind: "apns" | "fcm" | "spans" | "hookInboxCleared"): Runner.StoryStep =>
     step("external", `clear recorded ${kind}`, (state) =>
       Effect.sync(() => {
         if (kind === "apns") state.ctx.http.apnsRequests.length = 0;
         else if (kind === "fcm") state.ctx.http.fcmRequests.length = 0;
-        else if (kind === "axiom") state.ctx.http.axiomRequests.length = 0;
         else if (kind === "spans") state.ctx.spans.length = 0;
         else state.ctx.hookInbox.clearedEndpoints.length = 0;
       }),

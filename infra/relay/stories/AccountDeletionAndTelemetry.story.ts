@@ -3,7 +3,6 @@ import { eq } from "drizzle-orm";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import * as MobileTelemetry from "../src/mobileTelemetry/MobileTelemetry.ts";
 import * as RelaySchema from "../src/persistence/schema.ts";
 import * as Crypto from "../testkit/story/Crypto.ts";
 import * as Story from "../testkit/story/Story.ts";
@@ -11,32 +10,7 @@ import * as Story from "../testkit/story/Story.ts";
 const START_TIME_ISO = "2026-11-24T12:00:00.000Z";
 const START_TIME = Date.parse(START_TIME_ISO);
 
-const PROJECT_ID = "d763fcb8-d37c-41ea-a773-b54a0ab4a454";
-const UPDATE_ID = "0198e8a4-1111-7000-8000-000000000001";
-const BUILD_ID = "0198e8a4-2222-7000-8000-000000000002";
-const SOURCE_MAP = JSON.stringify({ version: 3, sources: ["src/App.tsx"], mappings: "AAAA,UAAE" });
-const STACK = "Error: x\n    at render (address at index.android.bundle:1:12)";
-
-const otelStr = (key: string, value: string) => ({ key, value: { stringValue: value } });
-const exceptionResource = (resource: ReadonlyArray<ReturnType<typeof otelStr>>) => ({
-  resource: { attributes: resource },
-  scopeLogs: [
-    {
-      logRecords: [
-        {
-          attributes: [
-            otelStr("expo.error.source", "global"),
-            otelStr("exception.stacktrace", STACK),
-          ],
-        },
-      ],
-    },
-  ],
-});
-
-const decodeJson = (text: string): unknown => JSON.parse(text);
-
-describe("Spec: Account Deletion and Mobile Telemetry", () => {
+describe("Spec: Account Deletion", () => {
   const story = Story.make({ name: "account-deletion-and-telemetry", startTime: START_TIME });
 
   it.effect(
@@ -270,117 +244,5 @@ describe("Spec: Account Deletion and Mobile Telemetry", () => {
         ),
       );
     },
-  );
-
-  it.effect(
-    "forwards mobile telemetry to Axiom, symbolicates stacktraces from OTA or build source maps, and enforces body/rate limits",
-    () =>
-      story(
-        Story.External.setSourceMap(`android/ota/${UPDATE_ID}.map`, SOURCE_MAP),
-        Story.External.setSourceMap(`ios/build/${BUILD_ID}.map`, SOURCE_MAP),
-
-        // 1. Routes metrics, traces, and logs to their respective Axiom datasets.
-        Story.Telemetry.send(PROJECT_ID, "metrics", { resourceMetrics: [] }),
-        Story.ok(),
-        Story.Telemetry.send(PROJECT_ID, "traces", { resourceMetrics: [] }),
-        Story.ok(),
-        Story.Telemetry.send(PROJECT_ID, "logs", { resourceMetrics: [] }),
-        Story.ok(),
-        Story.expect("forwarded all 3 OTLP signals to Axiom datasets", ({ ctx }) => {
-          expect(
-            ctx.http.axiomRequests.map((req) => ({
-              url: req.url,
-              authorization: req.headers.authorization,
-              dataset: req.headers["x-axiom-dataset"],
-            })),
-          ).toEqual([
-            {
-              url: "https://axiom.example.test/v1/metrics",
-              authorization: "Bearer axiom-story-token",
-              dataset: "mobile-metrics",
-            },
-            {
-              url: "https://axiom.example.test/v1/traces",
-              authorization: "Bearer axiom-story-token",
-              dataset: "mobile-traces",
-            },
-            {
-              url: "https://axiom.example.test/v1/logs",
-              authorization: "Bearer axiom-story-token",
-              dataset: "mobile-logs",
-            },
-          ]);
-        }),
-
-        // 2. Symbolicates JS exceptions using OTA update source map first, falling back to build map.
-        Story.External.clearRecorded("axiom"),
-        Story.Telemetry.send(PROJECT_ID, "logs", {
-          resourceLogs: [
-            exceptionResource([
-              otelStr("os.type", "linux"),
-              otelStr("expo.app.update_id", UPDATE_ID),
-              otelStr("expo.eas_build.id", BUILD_ID),
-            ]),
-            exceptionResource([
-              otelStr("os.type", "darwin"),
-              otelStr("expo.eas_build.id", BUILD_ID),
-            ]),
-          ],
-        }),
-        Story.ok(),
-        Story.expect("both exceptions symbolicated with expected source maps", ({ ctx }) => {
-          const forwarded = decodeJson(ctx.http.axiomRequests[0]!.bodyText) as {
-            readonly resourceLogs: ReadonlyArray<{
-              readonly scopeLogs: ReadonlyArray<{
-                readonly logRecords: ReadonlyArray<{
-                  readonly attributes: ReadonlyArray<{
-                    readonly key: string;
-                    readonly value: { readonly stringValue: string };
-                  }>;
-                }>;
-              }>;
-            }>;
-          };
-          const attrs = forwarded.resourceLogs.map((rl) =>
-            Object.fromEntries(
-              rl.scopeLogs[0]!.logRecords[0]!.attributes.map(({ key, value }) => [
-                key,
-                value.stringValue,
-              ]),
-            ),
-          );
-          expect(attrs).toEqual([
-            {
-              "expo.error.source": "global",
-              "exception.stacktrace": "Error: x\n    at render (src/App.tsx:1:3)",
-              "relay.symbolication.source_map": `android/ota/${UPDATE_ID}.map`,
-              "relay.symbolication.status": "symbolicated",
-              "relay.symbolication.raw_stacktrace": STACK,
-            },
-            {
-              "expo.error.source": "global",
-              "exception.stacktrace": "Error: x\n    at render (src/App.tsx:1:3)",
-              "relay.symbolication.source_map": `ios/build/${BUILD_ID}.map`,
-              "relay.symbolication.status": "symbolicated",
-              "relay.symbolication.raw_stacktrace": STACK,
-            },
-          ]);
-        }),
-
-        // 3. Oversized body returns 413 and rate-limited request returns 429 without calling Axiom.
-        Story.External.clearRecorded("axiom"),
-        Story.Telemetry.send(
-          PROJECT_ID,
-          "logs",
-          "x".repeat(MobileTelemetry.MOBILE_TELEMETRY_MAX_BODY_BYTES + 1),
-        ),
-        Story.status(413),
-        Story.External.setRateLimit("allowMobileTelemetry", () => false),
-        Story.Telemetry.send(PROJECT_ID, "logs", { resourceLogs: [] }),
-        Story.status(429),
-        Story.expect("rejected telemetry never reaches Axiom", ({ ctx }) => {
-          expect(ctx.http.axiomRequests).toEqual([]);
-        }),
-      ),
   );
 });

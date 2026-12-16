@@ -51,7 +51,6 @@ import * as HookForwarder from "../../src/hooks/HookForwarder.ts";
 import * as HookInbox from "../../src/hooks/HookInbox.ts";
 import * as HookInboxStore from "../../src/hooks/HookInboxStore.ts";
 import * as Upstream from "../../src/hooks/upstream.ts";
-import * as MobileTelemetry from "../../src/mobileTelemetry/MobileTelemetry.ts";
 import * as RelayRuntime from "../../src/runtime.ts";
 import * as PGliteRelayDb from "../PGliteRelayDb.ts";
 import * as Crypto from "./Crypto.ts";
@@ -553,7 +552,6 @@ const makeFakeExternalHttp = (
 ) => {
   const apnsRequests: Array<RecordedExternalRequest> = [];
   const fcmRequests: Array<RecordedExternalRequest> = [];
-  const axiomRequests: Array<RecordedExternalRequest> = [];
   const hostHookRequests = new Map<string, Array<RecordedExternalRequest>>();
   const t3ChatUnlinks: Array<string> = [];
   const t3ChatLinks = new Map<string, RelayT3ChatLink | null>();
@@ -743,11 +741,6 @@ const makeFakeExternalHttp = (
           return HttpClientResponse.fromWeb(request, jsonResponse({ ok: true }));
         }
       }
-      if (parsed.hostname === "axiom.example.test") {
-        logBoundaryCall(`axiom ${request.method} ${parsed.pathname}`);
-        axiomRequests.push(recorded);
-        return HttpClientResponse.fromWeb(request, new Response("{}", { status: 200 }));
-      }
       const hostHandler = hostResponders.get(parsed.hostname);
       if (hostHandler) {
         logBoundaryCall(`host ${request.method} ${parsed.hostname}${parsed.pathname}`);
@@ -768,7 +761,6 @@ const makeFakeExternalHttp = (
     layer: Layer.succeed(HttpClient.HttpClient, client),
     apnsRequests,
     fcmRequests,
-    axiomRequests,
     hostHookRequests,
     t3ChatLinks,
     t3ChatUnlinks,
@@ -913,13 +905,11 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
   const tunnelReleaseJobs: Array<unknown> = [];
   const sentEmails: Array<AccountEmails.AccountEmailMessage> = [];
   let emailFailNext: Error | null = null;
-  const sourceMaps = new Map<string, string>();
   const rateLimits = {
     allowHook: (_key: string) => true,
     allowEndpoint: (_key: string) => true,
     allowHostRequestCreate: (_key: string) => true,
     allowAgentActivityPublish: (_key: string) => true,
-    allowMobileTelemetry: (_key: string) => true,
   };
 
   const layerAccountEmails = AccountEmails.layer({
@@ -976,41 +966,6 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
     Layer.provideMerge(Layer.succeed(RelayConfiguration.RelayConfiguration, config)),
   );
 
-  const layerMobileTelemetry = MobileTelemetry.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        Layer.succeed(
-          MobileTelemetry.MobileTelemetrySettings,
-          MobileTelemetry.MobileTelemetrySettings.of({
-            axiomToken: Redacted.make("axiom-story-token"),
-            destinations: {
-              traces: { url: "https://axiom.example.test/v1/traces", dataset: "mobile-traces" },
-              logs: { url: "https://axiom.example.test/v1/logs", dataset: "mobile-logs" },
-              metrics: { url: "https://axiom.example.test/v1/metrics", dataset: "mobile-metrics" },
-            },
-          }),
-        ),
-        Layer.succeed(MobileTelemetry.MobileTelemetryRateLimiter, {
-          allow: (key) => Effect.sync(() => rateLimits.allowMobileTelemetry(key)),
-        }),
-        MobileTelemetry.layerSourceMaps.pipe(
-          Layer.provide(
-            Layer.succeed(MobileTelemetry.SourceMapObjects, {
-              get: (key) =>
-                Effect.sync(() => {
-                  const text = sourceMaps.get(key);
-                  return text === undefined
-                    ? undefined
-                    : { size: Buffer.byteLength(text), text: Effect.succeed(text) };
-                }),
-            }),
-          ),
-        ),
-      ),
-    ),
-    Layer.provide(http.layer),
-  );
-
   const layerRateLimiters = Layer.mergeAll(
     Layer.succeed(HostRequests.HostRequestRateLimiter, {
       allowCreate: (key) => Effect.sync(() => rateLimits.allowHostRequestCreate(key)),
@@ -1026,7 +981,7 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
 
   const runtimeContext = yield* Layer.build(layerRuntime);
   const layerApp = RelayRuntime.layerRelayHttpApp.pipe(
-    Layer.provide(Layer.mergeAll(layerRateLimiters, layerMobileTelemetry)),
+    Layer.provide(layerRateLimiters),
     Layer.provide(Layer.succeedContext(runtimeContext)),
   );
   const httpEffect = yield* RelayRuntime.makeRelayHttpEffect(layerApp).pipe(
@@ -1149,7 +1104,6 @@ export const makeRelayTestContext = Effect.fn("RelayStory.makeContext")(function
         emailFailNext = error;
       },
     },
-    sourceMaps,
     rateLimits,
     spans,
     boundaryCalls,
