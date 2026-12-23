@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableDetail } from "../errors/translatable.ts";
+import type { AuthClientPresentationMetadata } from "@t3tools/contracts/auth";
 import type { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
 import { withRelayClientTracing } from "@t3tools/shared/relayTracing";
 import * as Context from "effect/Context";

@@ -292,8 +292,8 @@ export const directWebSocketUrl = Effect.fnUntraced(function* (input: {
   readonly clientMetadata?: AuthClientPresentationMetadata;
 }) {
   const url = rpcSocketUrl(input.wsBaseUrl);
-  yield* appendClientAnalyticsParams(url, input.clientMetadata, "direct");
-  return url;
+  appendClientConnectionParams(url, input.clientMetadata, "direct");
+  return yield* Effect.succeed(url);
 });
 
 /**

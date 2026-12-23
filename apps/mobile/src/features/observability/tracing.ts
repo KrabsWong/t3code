@@ -21,6 +21,5 @@ export function resolveTracingConfig(): TracingConfig | null {
 export function layerFromConfig(_config: TracingConfig | null, _resource: TracingResource) {
   return Layer.succeed(RelayTracing.RelayClientTracer, Option.none());
 }
-}
 
 export const layer = Layer.succeed(RelayTracing.RelayClientTracer, Option.none());

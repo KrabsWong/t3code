@@ -6,7 +6,8 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Tracer from "effect/Tracer";
-import type { HttpClient, HttpClientResponse } from "effect/http";
+import type * as HttpClient from "effect/http/HttpClient";
+import type * as HttpClientResponse from "effect/http/HttpClientResponse";
 import { scrubErrorTag } from "./telemetryScrub.ts";
 
 export interface RelayClientTracingConfig {

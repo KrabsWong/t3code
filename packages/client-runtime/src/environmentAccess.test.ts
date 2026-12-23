@@ -1,8 +1,5 @@
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import {
-  formatE2eeEndpointUrl,
-  generateE2eeIdentity,
-} from "@t3tools/shared/e2ee";
+import { formatE2eeEndpointUrl, generateE2eeIdentity } from "@t3tools/shared/e2ee";
 import * as Option from "effect/Option";
 import { describe, expect, it } from "vite-plus/test";
 

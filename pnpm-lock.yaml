@@ -643,7 +643,7 @@ importers:
     dependencies:
       ws:
         specifier: 8.22.0
-        version: 8.22.0
+        version: 8.22.0(patch_hash=c1ddad6de7506c770c85729ff92c6953ec01d0cfb5a25b4b64dc6272f154663f)
     devDependencies:
       '@t3tools/shared':
         specifier: workspace:*

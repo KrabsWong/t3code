@@ -2,7 +2,7 @@
 
 ## 0. 文档状态
 
-本文件已随 fork 分支 rebase 到最新 `main`（`8ce22420f9`），并完成了以下全部落地工作：
+本文件已随 fork 分支 rebase 到最新 `main`（`34ac4de3ba0`），并完成了以下全部落地工作：
 
 - **Phase 1–6 零遥测改造全部完成**：
   - Phase 1：服务端 `AnalyticsService` no-op、`Identify.ts` 去除 `anonymous-id` 与 owner 哈希读取。
@@ -412,17 +412,20 @@ vp run eas:ios:preview
 
 为避免过度侵入上游源码并在后续 `rebase upstream/main` 时产生高频冲突（如 11 个语言译文 JSON 与上游遥测测试），本 fork 刻意保留上游原有结构。因此运行仓库级 check 时，以下失败属于**预期内且不影响零遥测与 App 正常使用**的结果：
 
-1. **`vp run check:changed` 中的 6 个上游遥测测试文件（15 个用例）**：
-   - `apps/server/src/serverLogger.test.ts`（4）
+1. **`vp run check:changed` 中的上游遥测/反馈差异测试**：
+   - `apps/server/src/serverLogger.test.ts`（2）
    - `apps/server/src/cloud/relayTracing.test.ts`（2）
    - `apps/server/src/observability/OtlpEndpointCheck.test.ts`（5）
-   - `packages/shared/src/relayTracing.test.ts`（1）
-   - `apps/desktop/src/app/DesktopObservability.test.ts`（2）
+   - `apps/server/src/http.test.ts`（2，浏览器 trace 导出已移除）
+   - `packages/shared/src/relayTracing.test.ts`（3）
    - `apps/mobile/src/features/observability/tracing.test.ts`（1）
-   - 这些测试断言“遥测开关打开并正常外发 OTLP/日志”，在 zero-telemetry 下必然失败；不改写/不删除以零侵入上游测试。
-2. **`vp run i18n:check` 中的 `apps/mobile`**：
+   - `apps/server/src/orchestration-v2/ProviderSessionManager.test.ts`（1，fork 按 Phase 5 强制 `agentFeedback = "off"`，不再向模型发送 feedback mode）
+   - 这些测试断言“遥测开关打开并正常外发 OTLP/日志/feedback 指令”，在 zero-telemetry 下必然失败；不改写/不删除以零侵入上游测试。
+2. **`packages/client-runtime/src/authorization/remote.test.ts` 的 1 个上游用例**：
+   - `keeps analytics out of the handshake when consent is missing or withdrawn` 要求 analytics consent 缺失/撤回时连接 URL 不带任何参数；本 fork 的 `appendClientConnectionParams` 按 Phase 2 计划仍保留发送 `clientSurface`、`clientDeviceType`、`connectionMethod` 等非身份元数据（仅移除 `clientOwner`/`clientDevice`），因此该用例失败。保留 Phase 2 行为且不改写上游测试。
+3. **`vp run i18n:check` 中的 `apps/mobile`**：
    - `ConnectionTracesSwitch.tsx` 直接返回 `null` 后移除了 `gt\`Send connection traces\``，而 `apps/mobile/src/i18n/translations/*.json`（11 个译文文件）未同步重新生成，仍保留该静态 key。不主动改这 11 个高频变动的翻译目录以避免 rebase 冲突。
-3. **`vp knip` / `vp run knip:check`**：
+4. **`vp knip` / `vp run knip:check`**：
    - `apps/e2ee-relay` 独立 worker 入口文件及 `@t3tools/shared` devDependency 未被 workspace 主配置索引，以及部分因停用遥测而失去调用方的上游导出（如 `apps/server/src/config.ts` 的 `otlpResource`、`apps/server/src/auth/http.ts` 的 `failEnvironmentScopeRequired`、`apps/web/src/observability/clientTracer.ts` 的 `hasDelegate`、`packages/shared/src/otelEnvironment.ts` 的 `isDoNotTrackSet` 与 `e2ee` 导出）会被 `knip` 报为未使用。保留上游导出不删以免上游后续改动冲突。
 
 **必须持续保持全绿的检查**：`pnpm run verify:no-telemetry`、`pnpm run typecheck`、`vp lint`、`vp fmt --check`、`vp run check:changed` 中的 `unused patches` / `graphql` / `react compiler`、`apps/web` 与 `apps/desktop` 的 `gt generate --check`、以及 `infra/relay` 与其余非遥测单元测试。
